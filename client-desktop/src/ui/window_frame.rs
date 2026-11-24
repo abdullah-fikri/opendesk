@@ -9,7 +9,7 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::window::ResizeDirection;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
-use super::{Brand, MainWindow, WindowFrame};
+use super::{Brand, MainWindow, ViewerWindow, WindowFrame};
 
 /// The logo shown in the sidebars and top bars (light- and dark-theme variants), and its edge in logical
 /// pixels there.
@@ -119,4 +119,57 @@ fn resize_direction(edge: i32) -> Option<ResizeDirection> {
         7 => ResizeDirection::West,
         _ => return None,
     })
+}
+
+/// Binds the `WindowFrame` callbacks of a session window (same bar as the main window's, its own state).
+pub fn bind_viewer(win: &ViewerWindow) {
+    let frame = win.global::<WindowFrame>();
+    let weak = win.as_weak();
+    frame.on_minimize(move || {
+        if let Some(w) = weak.upgrade() {
+            w.window().set_minimized(true);
+        }
+    });
+    let weak = win.as_weak();
+    frame.on_toggle_maximize(move || {
+        if let Some(w) = weak.upgrade() {
+            let maximized = !w.window().is_maximized();
+            w.window().set_maximized(maximized);
+            w.global::<WindowFrame>().set_maximized(maximized);
+        }
+    });
+    // The close button returns the session to the tabs (the window's close handler).
+    let weak = win.as_weak();
+    frame.on_close(move || {
+        if let Some(w) = weak.upgrade() {
+            w.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+        }
+    });
+    let weak = win.as_weak();
+    frame.on_drag(move || {
+        if let Some(w) = weak.upgrade() {
+            w.window().with_winit_window(|ww| {
+                let _ = ww.drag_window();
+            });
+        }
+    });
+    let weak = win.as_weak();
+    frame.on_resize(move |edge| {
+        let Some(direction) = resize_direction(edge) else { return };
+        if let Some(w) = weak.upgrade() {
+            w.window().with_winit_window(|ww| {
+                let _ = ww.drag_resize_window(direction);
+            });
+        }
+    });
+    let weak = win.as_weak();
+    frame.on_state_changed(move || {
+        if let Some(w) = weak.upgrade() {
+            let maximized = w.window().is_maximized();
+            let frame = w.global::<WindowFrame>();
+            if frame.get_maximized() != maximized {
+                frame.set_maximized(maximized);
+            }
+        }
+    });
 }

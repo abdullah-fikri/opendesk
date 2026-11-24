@@ -383,7 +383,13 @@ fn window_limit(target: &str) -> usize {
 /// so the receiver closes the group with everything in it (and a file resumed after a cut still belongs to it).
 fn send_items(link: &Link, items: Vec<SendItem>, auto_paste: bool, mut started: u64) -> bool {
     let mut window = Window::default();
+    let cancel = super::cancel_gen();
     for item in items {
+        if super::cancel_gen() != cancel {
+            window.drain(link, &mut started);
+            link.status("Sending cancelled".into());
+            return false;
+        }
         let group_end = item.tag.as_ref().is_some_and(|t| t.end);
         if group_end {
             window.drain(link, &mut started);
@@ -688,6 +694,8 @@ struct Flight {
     shown: Shown,
     /// The relay connection the current leg runs on (see [`epoch`]).
     epoch: u64,
+    /// `cancel_gen` when it started; a newer one means the user cancelled.
+    cancel: u64,
     /// When the verdict must have come; set when `end` is queued.
     deadline: Instant,
 }
@@ -797,6 +805,7 @@ impl Flight {
             wire_bytes: 0,
             shown: Shown::default(),
             epoch: started,
+            cancel: super::cancel_gen(),
             deadline: Instant::now() + ACK_TIMEOUT,
         })
     }
@@ -813,6 +822,9 @@ impl Flight {
             // An early NACK (receiver rejected start) stops sending chunks the relay would drop anyway.
             if self.ack_rx.try_recv() == Ok(false) {
                 return Pass::Failed(format!("Could not send {}: rejected by the receiver", self.label));
+            }
+            if super::cancel_gen() != self.cancel {
+                return Pass::Failed(format!("Cancelled {}", self.label));
             }
             if epoch() != self.epoch || self.resumes.asked(&self.leg.id) {
                 return Pass::Cut;
@@ -879,6 +891,9 @@ impl Flight {
     /// still on their way keep counting, and once all reached the relay the row says "Finishing" while the
     /// receiver writes, syncs and verifies the file.
     fn verdict(&mut self, link: &Link, wait: Duration) -> Option<Pass> {
+        if super::cancel_gen() != self.cancel {
+            return Some(Pass::Failed(format!("Cancelled {}", self.label)));
+        }
         if !self.wants_ack {
             // Receivers without `file-ack` (Android) send no verdict: "sent" only means every byte left this side.
             if self.leg.delivery.bytes() > self.size || IN_FLIGHT_CHUNKS.load(Ordering::Relaxed) == 0 {

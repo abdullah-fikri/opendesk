@@ -67,13 +67,19 @@ impl SlintUi {
     }
 }
 
-/// Records frames as presented when Slint has rendered them (`AfterRendering`: the scene is drawn and about to
-/// be swapped to the screen), the latency overlay's Display end point. None if the renderer does not support it.
-fn present_on_render(window: &MainWindow) -> Option<PendingPresent> {
-    let pending = PendingPresent::default();
-    let sink = Arc::clone(&pending);
-    let installed = window.window().set_rendering_notifier(move |state, api| {
-        if gl_frames::on_rendering(&state, api) {
+thread_local! {
+    /// The latency sink of the rendering notifiers, shared by every window of the app.
+    static PRESENT_SINK: std::cell::RefCell<Option<PendingPresent>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hooks `window`'s rendering: its remote screens get OpenGL textures of their own (`owner` names the window in
+/// `gl_frames`), and frames count as presented when Slint has rendered them (`AfterRendering`: the scene is drawn
+/// and about to be swapped to the screen), the latency overlay's Display end point.
+pub(super) fn track_rendering(window: &slint::Window, owner: &str) -> bool {
+    let sink = PRESENT_SINK.with_borrow(|s| s.clone());
+    let owner = owner.to_string();
+    let installed = window.set_rendering_notifier(move |state, api| {
+        if gl_frames::on_rendering(&owner, &state, api) {
             // Outside rendering: rows switch to their new texture (or back to plain images after a teardown).
             let _ = slint::invoke_from_event_loop(|| {
                 for (id, image) in gl_frames::take_ready() {
@@ -81,19 +87,26 @@ fn present_on_render(window: &MainWindow) -> Option<PendingPresent> {
                 }
             });
         }
-        if matches!(state, slint::RenderingState::AfterRendering) {
+        if let (Some(sink), slint::RenderingState::AfterRendering) = (&sink, state) {
             let now = Instant::now();
             for (_, latency) in sink.lock().drain() {
                 latency.shown(now);
             }
         }
     });
-    match installed {
-        Ok(()) => Some(pending),
-        Err(e) => {
-            logger::info("ui", &format!("No rendering notifier ({e:?}); latency ends when a frame reaches the UI."));
-            None
-        }
+    installed.is_ok()
+}
+
+/// Records frames as presented when Slint has rendered them. None if the renderer does not support it.
+fn present_on_render(window: &MainWindow) -> Option<PendingPresent> {
+    let pending = PendingPresent::default();
+    PRESENT_SINK.with_borrow_mut(|s| *s = Some(Arc::clone(&pending)));
+    if track_rendering(window.window(), gl_frames::MAIN) {
+        Some(pending)
+    } else {
+        PRESENT_SINK.with_borrow_mut(|s| *s = None);
+        logger::info("ui", "No rendering notifier; latency ends when a frame reaches the UI.");
+        None
     }
 }
 
@@ -220,9 +233,15 @@ impl UiPort for SlintUi {
         self.apply(move |w| {
             let Some(frame) = pending.lock().remove(&id) else { return };
             // Our own texture when OpenGL is there (only changed rows are uploaded, at the next render).
-            let textured = gl_frames::offer(&id, &frame.pixels, frame.rows);
+            // A session in a window of its own has textures in that window's OpenGL context.
+            let own_window = session_model::window_of(&id);
+            let owner = if own_window.is_some() { id.as_str() } else { gl_frames::MAIN };
+            let textured = gl_frames::offer(owner, &id, &frame.pixels, frame.rows);
             if textured.is_some() {
-                w.window().request_redraw();
+                match &own_window {
+                    Some(own) => own.window().request_redraw(),
+                    None => w.window().request_redraw(),
+                }
             }
             let image = textured.unwrap_or_else(|| Image::from_rgba8(frame.pixels));
             let path = frame.path;
@@ -324,7 +343,12 @@ impl UiPort for SlintUi {
     }
 
     fn focus_changed(&self, id: String) {
-        self.apply(move |w| w.set_focused_session(id.into()));
+        // A session in its own window is not a tab: the main window keeps showing its own tab.
+        self.apply(move |w| {
+            if !session_model::is_detached(&id) {
+                w.set_focused_session(id.into());
+            }
+        });
     }
 
     fn layout_changed(&self, layout: i32) {

@@ -11,6 +11,12 @@ Protocol: [multi-session](../../../docs/features/multi-session.md).
   one, a running session never is).
 - A tab closes when the user closes it, the host ends the session or goes offline, or the connect fails.
 - Losing the relay connection closes every tab.
+- Right-clicking a tab moves its session to a window of its own (system frame: move, resize, maximize, full
+  screen). The session stays connected and decoded; keyboard, voice and clipboard follow whichever window was
+  activated last. "Back to tabs" or closing that window returns it to the tab strip; Disconnect ends it.
+  Dragging a tab off the strip (or right-clicking it) opens the window under the cursor and keeps dragging it;
+  letting go of a session window over the tab strip puts it back. Each window has its own GL textures, file drop
+  and follows the app theme. A narrow window scrolls its toolbar sideways.
 
 ## Focus
 

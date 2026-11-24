@@ -1,9 +1,13 @@
 //! Win32 helpers for the main window: file drag-and-drop, hiding to the tray, and the "send files" picker.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs;
 use std::path::PathBuf;
 use std::ptr;
+use std::sync::{Arc, LazyLock};
+
+use parking_lot::Mutex;
 
 use crate::infra::{storage, system_service};
 
@@ -16,6 +20,7 @@ type DWORD = u32;
 type LONG_PTR = isize;
 
 const WM_CLOSE: u32 = 0x0010;
+const WM_NCDESTROY: u32 = 0x0082;
 const WM_COPYGLOBALDATA: u32 = 0x0049;
 const WM_DROPFILES: u32 = 0x0233;
 const GWLP_WNDPROC: i32 = -4;
@@ -89,6 +94,13 @@ unsafe extern "system" {
     fn ShowWindow(h_wnd: HWND, n_cmd_show: i32) -> BOOL;
     fn IsWindowVisible(h_wnd: HWND) -> BOOL;
     fn IsIconic(h_wnd: HWND) -> BOOL;
+    #[allow(clashing_extern_declarations)]
+    #[link_name = "GetCursorPos"]
+    fn GetCursorPosXY(point: *mut [i32; 2]) -> BOOL;
+    #[link_name = "GetAsyncKeyState"]
+    fn GetKeyStateAsync(vkey: i32) -> i16;
+    fn ReleaseCapture() -> BOOL;
+    fn PostMessageW(h_wnd: HWND, msg: u32, w_param: usize, l_param: isize) -> BOOL;
     fn RegisterRawInputDevices(devices: *const RAWINPUTDEVICE, count: UINT, size: UINT) -> BOOL;
 }
 
@@ -115,15 +127,50 @@ unsafe extern "system" {
     fn GetCurrentProcessId() -> u32;
 }
 
-static mut ORIG_WNDPROC: LONG_PTR = 0;
+/// The mouse cursor in screen pixels.
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    let mut p = [0i32; 2];
+    (unsafe { GetCursorPosXY(&mut p) } != 0).then_some((p[0], p[1]))
+}
+
+/// Whether the left mouse button is held down right now.
+pub fn left_button_down() -> bool {
+    unsafe { GetKeyStateAsync(0x01) < 0 }
+}
+
+/// Continues a mouse drag that started elsewhere as a drag of `hwnd` by its title bar, as if the button had
+/// been pressed on it: the window follows the cursor until the button is released.
+pub fn start_window_drag(hwnd: isize) {
+    const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+    const HTCAPTION: usize = 2;
+    unsafe {
+        ReleaseCapture();
+        PostMessageW(hwnd as HWND, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    }
+}
+
 /// Called with the dropped paths and the drop point in client pixels.
-type DropCallback = Box<dyn Fn(Vec<PathBuf>, Option<(i32, i32)>) + Send + Sync>;
-static mut DROP_CALLBACK: Option<DropCallback> = None;
+type DropCallback = Arc<dyn Fn(Vec<PathBuf>, Option<(i32, i32)>) + Send + Sync>;
+
+/// A window this module subclassed: its original window procedure and what it does with drops and closing.
+struct Target {
+    orig: LONG_PTR,
+    /// The main window hides to the tray on close; a session window passes the close on to Slint.
+    hide_on_close: bool,
+    callback: DropCallback,
+}
+
+/// Subclassed windows by handle.
+static TARGETS: LazyLock<Mutex<HashMap<isize, Target>>> = LazyLock::new(Mutex::default);
 
 unsafe extern "system" fn subclass_wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
     unsafe {
+        let (orig, hide_on_close, callback) = match TARGETS.lock().get(&(hwnd as isize)) {
+            Some(t) => (t.orig, t.hide_on_close, Arc::clone(&t.callback)),
+            None => return 0,
+        };
         // Intercept window [X] close button -> hide to System Tray so background service stays online 24/7
-        if msg == WM_CLOSE {
+        if msg == WM_CLOSE && hide_on_close {
             ShowWindow(hwnd, SW_HIDE);
             return 0;
         }
@@ -150,16 +197,17 @@ unsafe extern "system" fn subclass_wndproc(hwnd: HWND, msg: u32, wparam: usize, 
             }
             DragFinish(hdrop);
 
-            if !paths.is_empty()
-                && let Some(ref cb) = *ptr::addr_of!(DROP_CALLBACK)
-            {
-                cb(paths, inside.then_some((at[0], at[1])));
+            if !paths.is_empty() {
+                callback(paths, inside.then_some((at[0], at[1])));
             }
             return 0;
         }
 
-        let prev = ORIG_WNDPROC;
-        if prev != 0 { CallWindowProcW(prev, hwnd, msg, wparam, lparam) } else { 0 }
+        let result = CallWindowProcW(orig, hwnd, msg, wparam, lparam);
+        if msg == WM_NCDESTROY {
+            TARGETS.lock().remove(&(hwnd as isize));
+        }
+        result
     }
 }
 
@@ -207,9 +255,20 @@ where
         if hwnd.is_null() {
             return false;
         }
+        register_hwnd_file_drop(hwnd as isize, true, callback)
+    }
+}
 
-        if ORIG_WNDPROC == 0 {
-            DROP_CALLBACK = Some(Box::new(callback));
+/// Accepts files dropped on the window `hwnd` (UI thread, window exists). `hide_on_close`: the window's close
+/// button hides it (the main window, which lives on in the tray) instead of reaching Slint.
+pub fn register_hwnd_file_drop<F>(hwnd: isize, hide_on_close: bool, callback: F) -> bool
+where
+    F: Fn(Vec<PathBuf>, Option<(i32, i32)>) + Send + Sync + 'static,
+{
+    let hwnd = hwnd as HWND;
+    unsafe {
+        let known = TARGETS.lock().contains_key(&(hwnd as isize));
+        if !known {
             // Must be called on the UI thread that created the window so OLE RevokeDragDrop succeeds!
             let _ = RevokeDragDrop(hwnd);
             let _ = ChangeWindowMessageFilter(WM_DROPFILES, MSGFLT_ADD);
@@ -219,7 +278,8 @@ where
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_ACCEPTFILES);
             DragAcceptFiles(hwnd, 1);
-            ORIG_WNDPROC = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, subclass_wndproc as *const () as LONG_PTR);
+            let orig = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, subclass_wndproc as *const () as LONG_PTR);
+            TARGETS.lock().insert(hwnd as isize, Target { orig, hide_on_close, callback: Arc::new(callback) });
             release_raw_keyboard();
         }
         true
@@ -229,7 +289,7 @@ where
 /// Drops winit's raw keyboard registration. While a window of a process registered for raw keyboard input is in
 /// front, Windows calls no low-level keyboard hook (ours included), so Win and Alt+Tab went to this PC. Slint reads
 /// keys from window messages, which raw input removal leaves alone. UI thread, once the event loop exists.
-fn release_raw_keyboard() {
+pub fn release_raw_keyboard() {
     let keyboard = RAWINPUTDEVICE {
         us_usage_page: HID_USAGE_PAGE_GENERIC,
         us_usage: HID_USAGE_GENERIC_KEYBOARD,

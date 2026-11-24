@@ -6,6 +6,30 @@ use std::process::Command;
 
 use crate::infra::logger;
 
+/// No cursor query outside Windows.
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    None
+}
+
+/// No button query outside Windows.
+pub fn left_button_down() -> bool {
+    false
+}
+
+/// The window manager moves windows by their own frame.
+pub fn start_window_drag(_hwnd: isize) {}
+
+/// No raw keyboard registration to drop outside Windows.
+pub fn release_raw_keyboard() {}
+
+/// No native drop target outside Windows (see [`super::FILE_DROP_SUPPORTED`]).
+pub fn register_hwnd_file_drop<F>(_hwnd: isize, _hide_on_close: bool, _callback: F) -> bool
+where
+    F: Fn(Vec<PathBuf>, Option<(i32, i32)>) + Send + Sync + 'static,
+{
+    false
+}
+
 /// Slint hides the window (see [`super::NATIVE_HIDE`]); nothing to do natively.
 pub fn hide_window_by_title(_window_title: &str) {}
 

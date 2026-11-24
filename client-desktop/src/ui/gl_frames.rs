@@ -132,18 +132,26 @@ struct State {
     ready: Vec<(String, Image)>,
 }
 
+impl State {
+    fn new() -> Self {
+        State { disabled: std::env::var("OPENDESK_GL_FRAMES").is_ok_and(|v| v == "0"), ..State::default() }
+    }
+}
+
+/// The main window's textures; a session window is its own owner (its session ID), as it has its own context.
+pub const MAIN: &str = "";
+
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State {
-        disabled: std::env::var("OPENDESK_GL_FRAMES").is_ok_and(|v| v == "0"),
-        ..State::default()
-    });
+    /// Textures per window: a texture only exists in the OpenGL context that made it.
+    static STATE: RefCell<HashMap<String, State>> = RefCell::new(HashMap::new());
 }
 
 /// Hands session `id`'s new frame (`rows` changed since its previous one) to its texture. Returns the image the
 /// session shows: its texture, or None to show `pixels` as `Image::from_rgba8` (no OpenGL, or the texture is
 /// made at the next render; [`take_ready`] then hands it over). UI thread only.
-pub fn offer(id: &str, pixels: &SharedPixelBuffer<Rgba8Pixel>, rows: Rows) -> Option<Image> {
-    STATE.with_borrow_mut(|s| {
+pub fn offer(owner: &str, id: &str, pixels: &SharedPixelBuffer<Rgba8Pixel>, rows: Rows) -> Option<Image> {
+    STATE.with_borrow_mut(|all| {
+        let s = all.entry(owner.to_string()).or_insert_with(State::new);
         if s.gl.is_none() || s.disabled {
             return None;
         }
@@ -158,52 +166,62 @@ pub fn offer(id: &str, pixels: &SharedPixelBuffer<Rgba8Pixel>, rows: Rows) -> Op
 
 /// Sessions whose texture became ready at the last render, with the image to show from now on.
 pub fn take_ready() -> Vec<(String, Image)> {
-    STATE.with_borrow_mut(|s| std::mem::take(&mut s.ready))
+    STATE.with_borrow_mut(|all| all.values_mut().flat_map(|s| std::mem::take(&mut s.ready)).collect())
+}
+
+/// A session window is gone: its context (and every texture in it) goes with it.
+pub fn drop_owner(owner: &str) {
+    STATE.with_borrow_mut(|all| all.remove(owner));
 }
 
 /// Session `id` closed: its texture goes after the next render.
 pub fn forget(id: &str) {
-    STATE.with_borrow_mut(|s| {
-        s.pending.remove(id);
-        if let Some(t) = s.textures.remove(id) {
-            s.retired.push(t.id);
+    STATE.with_borrow_mut(|all| {
+        for s in all.values_mut() {
+            s.pending.remove(id);
+            if let Some(t) = s.textures.remove(id) {
+                s.retired.push(t.id);
+            }
         }
     });
 }
 
 /// Rendering notifier hook: loads OpenGL at setup, uploads pending frames before rendering, drops everything at
 /// teardown. Returns true when a texture became ready (the caller then schedules [`take_ready`]).
-pub fn on_rendering(state: &slint::RenderingState, api: &slint::GraphicsAPI<'_>) -> bool {
-    STATE.with_borrow_mut(|s| match state {
-        slint::RenderingState::RenderingSetup => {
-            if let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api
-                && !s.disabled
-            {
-                s.gl = Gl::load(*get_proc_address);
-                logger::info(
-                    "ui",
-                    if s.gl.is_some() {
-                        "Remote screens use their own OpenGL textures (changed rows only)."
-                    } else {
-                        "OpenGL entry points missing; remote screens use full image uploads."
-                    },
-                );
+pub fn on_rendering(owner: &str, state: &slint::RenderingState, api: &slint::GraphicsAPI<'_>) -> bool {
+    STATE.with_borrow_mut(|all| {
+        let s = all.entry(owner.to_string()).or_insert_with(State::new);
+        match state {
+            slint::RenderingState::RenderingSetup => {
+                if let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api
+                    && !s.disabled
+                {
+                    s.gl = Gl::load(*get_proc_address);
+                    logger::info(
+                        "ui",
+                        if s.gl.is_some() {
+                            "Remote screens use their own OpenGL textures (changed rows only)."
+                        } else {
+                            "OpenGL entry points missing; remote screens use full image uploads."
+                        },
+                    );
+                }
+                false
             }
-            false
+            slint::RenderingState::BeforeRendering => s.upload(),
+            slint::RenderingState::AfterRendering => {
+                s.free_retired();
+                false
+            }
+            slint::RenderingState::RenderingTeardown => {
+                // The context and every texture in it are gone: sessions show their last picture as a plain image
+                // until a new setup.
+                let ready = s.textures.drain().map(|(id, t)| (id, Image::from_rgba8(t.last))).collect();
+                *s = State { disabled: s.disabled, ready, ..State::default() };
+                true
+            }
+            _ => false,
         }
-        slint::RenderingState::BeforeRendering => s.upload(),
-        slint::RenderingState::AfterRendering => {
-            s.free_retired();
-            false
-        }
-        slint::RenderingState::RenderingTeardown => {
-            // The context and every texture in it are gone: sessions show their last picture as a plain image
-            // until a new setup.
-            let ready = s.textures.drain().map(|(id, t)| (id, Image::from_rgba8(t.last))).collect();
-            *s = State { disabled: s.disabled, ready, ..State::default() };
-            true
-        }
-        _ => false,
     })
 }
 
@@ -309,7 +327,7 @@ mod tests {
     #[test]
     fn without_opengl_frames_stay_plain_images() {
         let px = SharedPixelBuffer::<Rgba8Pixel>::new(4, 2);
-        assert!(offer("s1", &px, Some((0, 1))).is_none());
+        assert!(offer(MAIN, "s1", &px, Some((0, 1))).is_none());
         assert!(take_ready().is_empty());
         forget("s1");
     }

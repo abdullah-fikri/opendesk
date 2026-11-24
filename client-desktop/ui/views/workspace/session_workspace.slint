@@ -24,6 +24,7 @@ export component SessionWorkspace inherits Rectangle {
 
     callback focus_session(string);
     callback close_session(string);
+    callback detach_session(string);
     callback set_view_layout(int);
     callback new_session_page();
     callback session_mouse_move(string, int, int);
@@ -124,6 +125,7 @@ export component SessionWorkspace inherits Rectangle {
                     selected: !root.show_new_session && root.is-shown(s.id, i);
                     select => { root.pick(s.id); }
                     close => { root.close_session(s.id); }
+                    detach => { root.detach_session(s.id); }
                 }
 
                 // New session page (dashboard). At most 4 sessions.

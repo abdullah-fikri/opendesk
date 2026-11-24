@@ -23,12 +23,13 @@ import { ServerSettingsModal } from "dialogs/server_settings_dialog.slint";
 import { RenameDeviceModal } from "dialogs/rename_device_dialog.slint";
 import { DeleteConfirmModal } from "dialogs/delete_confirm_dialog.slint";
 import { WhatsNewModal } from "dialogs/whats_new_dialog.slint";
+import { ViewerWindow } from "viewer_window.slint";
 import { Theme, Brand } from "theme.slint";
 import { WindowFrame, WindowControls, ResizeEdges } from "components/window_frame.slint";
 
 export { HistoryItem, HostItem, SessionView, MonitorItem, MonitorTile, MonitorPick, SecurityItem, TransferItem, FileRow, CommunityItem, GroupItem, GroupPick, MemberPick }
 // Rust sets the appearance at start and implements the window buttons, move and resize.
-export { Theme, Brand, WindowFrame }
+export { Theme, Brand, WindowFrame, ViewerWindow }
 
 export component MainWindow inherits Window {
     // The system title bar is gone (the app draws its own window buttons); the title still names the window
@@ -180,6 +181,9 @@ export component MainWindow inherits Window {
     // ---- Viewer sessions; the first argument is always the session (host) ID ----
     callback focus_session(string);
     callback close_session(string);
+    // Right-click on a tab: the session moves to a window of its own.
+    callback detach_session(string);
+    callback cancel_transfers();
     callback set_view_layout(int);
     callback new_session_page();
     // Pointer coordinates are normalized to 0..10000 of the remote screen.
@@ -417,6 +421,7 @@ export component MainWindow inherits Window {
             end_host_session => { root.end_hosting(); }
             focus_session(id) => { root.focus_session(id); }
             close_session(id) => { root.close_session(id); }
+            detach_session(id) => { root.detach_session(id); }
             set_view_layout(n) => { root.set_view_layout(n); }
             new_session_page => { root.new_session_page(); }
             session_mouse_move(id, x, y) => { root.session_mouse_move(id, x, y); }
@@ -725,6 +730,7 @@ export component MainWindow inherits Window {
         y: root.height - self.height - 40px;
         items: root.transfers;
         dismiss(id) => { root.dismiss_transfer(id); }
+        cancel => { root.cancel_transfers(); }
     }
 
 

@@ -47,6 +47,7 @@ pub fn bind(win: &MainWindow, ctx: &Ctx, history: &Arc<History>) {
     bind_hosting(win, ctx);
     bind_sessions(win, ctx);
     win.on_dismiss_transfer(|id| transfer_model::remove_finished(&id));
+    win.on_cancel_transfers(crate::service::file_transfer::cancel_sends);
     bind_device_settings(win, ctx);
     #[cfg(feature = "admin")]
     bind_monitor_wall(win, ctx);
@@ -224,14 +225,28 @@ fn bind_hosting(win: &MainWindow, ctx: &Ctx) {
     on!(win, ctx, on_end_hosting, |_w, c| sessions::end_hosting(c));
 }
 
+/// A session's canvas changed size: remembered now, reported to the host once resizing stops.
+pub(super) fn viewport_resized(c: &Ctx, id: &str, width: i32, height: i32) {
+    controller::viewport_changed(c, id, width, height);
+    let timer = VIEWPORT_TIMERS
+        .with(|t| Rc::clone(t.borrow_mut().entry(id.to_string()).or_insert_with(|| Rc::new(Timer::default()))));
+    let (ctx, id) = (Arc::clone(c), id.to_string());
+    timer.start(TimerMode::SingleShot, VIEWPORT_DEBOUNCE, move || controller::report_viewport(&ctx, &id));
+}
+
+/// A session closed: its pending viewport report and drop rectangle are dropped.
+pub(super) fn forget_viewport(id: &str) {
+    VIEWPORT_TIMERS.with(|t| t.borrow_mut().remove(id));
+    crate::service::viewer::drop_point::forget(id);
+}
+
 fn bind_sessions(win: &MainWindow, ctx: &Ctx) {
     on!(win, ctx, on_focus_session, |w, c, id| {
         controller::focus(c, &id);
         w.set_show_new_session(false);
     });
     on!(win, ctx, on_close_session, |_w, c, id| {
-        VIEWPORT_TIMERS.with(|t| t.borrow_mut().remove(id.as_str()));
-        crate::service::viewer::drop_point::forget(&id);
+        forget_viewport(&id);
         controller::close(c, &id, None);
     });
     on!(win, ctx, on_set_view_layout, |_w, c, layout| controller::set_layout(c, layout));
@@ -254,13 +269,7 @@ fn bind_sessions(win: &MainWindow, ctx: &Ctx) {
     on!(win, ctx, on_session_frame_rect, |_w, _c, id, x, y, w, h| {
         crate::service::viewer::drop_point::set_rect(&id, [x, y, w, h]);
     });
-    on!(win, ctx, on_session_viewport_resized, |_w, c, id, width, height| {
-        controller::viewport_changed(c, &id, width, height);
-        let timer = VIEWPORT_TIMERS
-            .with(|t| Rc::clone(t.borrow_mut().entry(id.to_string()).or_insert_with(|| Rc::new(Timer::default()))));
-        let (ctx, id) = (Arc::clone(c), id.to_string());
-        timer.start(TimerMode::SingleShot, VIEWPORT_DEBOUNCE, move || controller::report_viewport(&ctx, &id));
-    });
+    on!(win, ctx, on_session_viewport_resized, |_w, c, id, width, height| viewport_resized(c, &id, width, height));
 
     // Actions on a connected session only.
     on!(win, ctx, on_select_monitor, |_w, c, id, index| {

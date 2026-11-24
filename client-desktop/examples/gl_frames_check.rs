@@ -68,7 +68,7 @@ fn main() {
                     )
                 }));
             }
-            if gl_frames::on_rendering(&state, api) {
+            if gl_frames::on_rendering(gl_frames::MAIN, &state, api) {
                 for (_, image) in gl_frames::take_ready() {
                     weak.unwrap().set_img(image);
                 }
@@ -77,7 +77,7 @@ fn main() {
                 // Next: only the top half changes to green.
                 let _ = slint::invoke_from_event_loop(move || {
                     let ui = w.unwrap();
-                    let img = gl_frames::offer("s", &picture(GREEN, BLUE), Some((0, H as usize / 2)));
+                    let img = gl_frames::offer(gl_frames::MAIN, "s", &picture(GREEN, BLUE), Some((0, H as usize / 2)));
                     ui.set_img(img.expect("texture in use"));
                     ui.window().request_redraw();
                 });
@@ -113,14 +113,14 @@ fn main() {
         .unwrap();
     // First frame: no texture yet, shown as a plain image; the next render makes the texture.
     let first = picture(RED, BLUE);
-    let shown = gl_frames::offer("s", &first, None);
+    let shown = gl_frames::offer(gl_frames::MAIN, "s", &first, None);
     ui.set_img(shown.unwrap_or_else(|| Image::from_rgba8(first.clone())));
     let w = ui.as_weak();
     // OpenGL loads at the first render: offer again until it did, then leave the texture to the steps above.
     let timer = slint::Timer::default();
     let s = Rc::clone(&step);
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
-        if s.get() == 0 && gl_frames::offer("s", &first, None).is_none() {
+        if s.get() == 0 && gl_frames::offer(gl_frames::MAIN, "s", &first, None).is_none() {
             w.unwrap().window().request_redraw();
         }
     });

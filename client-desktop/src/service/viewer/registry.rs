@@ -145,6 +145,8 @@ struct Inner {
     sessions: Vec<Arc<Session>>,
     focused: String,
     layout: i32,
+    /// Sessions shown in a window of their own: always on screen, whatever the tab focus is.
+    detached: Vec<String>,
 }
 
 impl Inner {
@@ -153,7 +155,7 @@ impl Inner {
         let mut shown = Vec::new();
         for s in &self.sessions {
             let focused = s.id == self.focused;
-            let visible = focused || self.layout == 1;
+            let visible = focused || self.layout == 1 || self.detached.contains(&s.id);
             if visible && !s.visible.swap(true, Ordering::SeqCst) {
                 s.inbox.wake(); // the decoder asks for a key frame without waiting out its idle timeout
                 shown.push(Arc::clone(s));
@@ -312,6 +314,7 @@ impl Registry {
         let mut inner = self.inner.lock();
         let pos = inner.sessions.iter().position(|s| s.id == id)?;
         let s = inner.sessions.remove(pos);
+        inner.detached.retain(|d| d != id);
         s.alive.store(false, Ordering::SeqCst);
         s.visible.store(false, Ordering::SeqCst);
         s.audio_on.store(false, Ordering::SeqCst);
@@ -333,6 +336,16 @@ impl Registry {
         let prev = std::mem::replace(&mut inner.focused, id.to_string());
         inner.refresh();
         Some(prev)
+    }
+
+    /// Marks `id` as shown in its own window (or back in the tabs). Returns sessions that just became visible.
+    pub fn set_detached(&self, id: &str, on: bool) -> Vec<Arc<Session>> {
+        let mut inner = self.inner.lock();
+        inner.detached.retain(|d| d != id);
+        if on {
+            inner.detached.push(id.to_string());
+        }
+        inner.refresh()
     }
 
     /// 0 = tabs, 1 = split. Returns sessions that just became visible.
@@ -433,6 +446,25 @@ mod tests {
         assert_eq!(r.focused_id(), "111111111");
         r.remove("111111111");
         assert_eq!(r.focused_id(), "");
+    }
+
+    #[test]
+    fn a_session_in_its_own_window_stays_decoded_whatever_the_tab_focus() {
+        let r = Registry::new();
+        r.set_multi(true);
+        for id in ["111111111", "222222222"] {
+            r.open(id, 1, 0, 2);
+        }
+        r.set_focus("111111111");
+        let vis = |id: &str| r.get(id).unwrap().visible.load(Ordering::SeqCst);
+        assert!(!vis("222222222"));
+        assert_eq!(r.set_detached("222222222", true).len(), 1, "it becomes visible");
+        assert!(vis("111111111") && vis("222222222"));
+        r.set_detached("222222222", false);
+        assert!(!vis("222222222"), "back in the tabs it is a background tab again");
+        r.set_detached("222222222", true);
+        r.remove("222222222");
+        assert!(r.set_detached("222222222", false).is_empty());
     }
 
     #[test]
