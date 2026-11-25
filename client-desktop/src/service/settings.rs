@@ -94,25 +94,34 @@ pub fn set_pointer_lock(on: bool) {
     logger::info("settings", &format!("Pointer lock for games: {}", if on { "on" } else { "off" }));
 }
 
-/// Stores the window's appearance: 0 = follow the system, 1 = light, 2 = dark.
+/// Stores the window's appearance: 0 = follow the system, 1 = light, 2 = dark, 3 = frosted.
 pub fn set_appearance(appearance: i32) {
-    let dark = match appearance {
-        1 => Some(false),
-        2 => Some(true),
-        _ => None,
+    let (dark, mode, name) = match appearance {
+        1 => (Some(false), Some("light".to_string()), "light"),
+        2 => (Some(true), Some("dark".to_string()), "dark"),
+        3 => (Some(false), Some("frosted".to_string()), "frosted"),
+        _ => (None, None, "system"),
     };
     let mut settings = storage::load_settings();
-    if settings.dark_mode == dark {
+    if settings.dark_mode == dark && settings.theme_mode == mode {
         return;
     }
     settings.dark_mode = dark;
+    settings.theme_mode = mode;
     storage::save_settings(&settings);
-    let name = match dark {
-        None => "system",
-        Some(false) => "light",
-        Some(true) => "dark",
-    };
     logger::info("settings", &format!("Appearance: {name}"));
+}
+
+/// Stores the accent color index (0..=5).
+pub fn set_accent(index: i32) {
+    let clamped = index.clamp(0, 5);
+    let mut settings = storage::load_settings();
+    if settings.accent_color == Some(clamped) {
+        return;
+    }
+    settings.accent_color = Some(clamped);
+    storage::save_settings(&settings);
+    logger::info("settings", &format!("Accent color: {clamped}"));
 }
 
 /// "What's new" to show now as (title, body), once per update. Never in the Host edition, which has no window.

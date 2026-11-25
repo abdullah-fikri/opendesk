@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use super::{FileRow, MainWindow};
+use super::{FileRow, MainWindow, PlaceItem};
 use crate::domain::file_browser::{BrowseMsg, Entry, HOST_OPS, Pick, Selection, SortKey, size_text, sort_by};
 use crate::infra::{archive, shell};
 use crate::service::context::Ctx;
@@ -32,7 +32,14 @@ const OLD_HOST: &str = "This device runs an older OpenDesk. Update it to rename,
 struct Side {
     path: String,
     parent: Option<String>,
+    /// Unfiltered entries of the open folder.
+    all_entries: Vec<Entry>,
+    /// Filtered & sorted entries currently shown in the list.
     entries: Vec<Entry>,
+    /// Sidebar shortcuts captured from the top-level listing (Favorites + Drives).
+    places: Vec<(String, String, bool)>,
+    /// Live search query within the open folder.
+    search: String,
     sel: Selection,
     key: SortKey,
     desc: bool,
@@ -42,7 +49,7 @@ struct Side {
 }
 
 impl Side {
-    /// A new listing. The same folder again (a refresh) keeps the selection and cursor by path.
+    /// A new listing. The same folder again (a refresh) keeps the selection, search and cursor by path.
     fn set(&mut self, path: String, parent: Option<String>, entries: Vec<Entry>) {
         let same = path == self.path;
         let (keep, cursor) = if same { (self.picked(), self.cursor_path()) } else { (Vec::new(), None) };
@@ -52,10 +59,40 @@ impl Side {
                 self.back.remove(0);
             }
         }
+        if !same {
+            self.search.clear();
+        }
+        if path.is_empty() && !entries.is_empty() {
+            self.places = entries
+                .iter()
+                .map(|e| {
+                    let is_drive = e.name == "/" || (e.name.len() >= 2 && e.name.as_bytes()[1] == b':');
+                    (e.name.clone(), e.path.clone(), is_drive)
+                })
+                .collect();
+        }
         self.going_back = false;
-        (self.path, self.parent, self.entries) = (path, parent, entries);
+        (self.path, self.parent, self.all_entries) = (path, parent, entries);
+        self.rebuild(&keep, cursor);
+    }
+
+    /// Re-filters `all_entries` by `search`, sorts by the current column, and restores selection.
+    fn rebuild(&mut self, keep: &[String], cursor: Option<String>) {
+        let q = self.search.trim().to_lowercase();
+        self.entries = if q.is_empty() {
+            self.all_entries.clone()
+        } else {
+            self.all_entries.iter().filter(|e| e.name.to_lowercase().contains(&q)).cloned().collect()
+        };
         sort_by(&mut self.entries, self.key, !self.desc);
-        self.restore(&keep, cursor);
+        self.restore(keep, cursor);
+    }
+
+    /// Updates the live search query and re-filters in place.
+    fn set_search(&mut self, query: String) {
+        let (keep, cursor) = (self.picked(), self.cursor_path());
+        self.search = query;
+        self.rebuild(&keep, cursor);
     }
 
     /// Re-sorts by the current column, keeping the selection and cursor.
@@ -130,12 +167,22 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
     static LOCAL: Rc<VecModel<FileRow>> = Rc::new(VecModel::default());
     static REMOTE: Rc<VecModel<FileRow>> = Rc::new(VecModel::default());
+    static LOCAL_PLACES: Rc<VecModel<PlaceItem>> = Rc::new(VecModel::default());
+    static REMOTE_PLACES: Rc<VecModel<PlaceItem>> = Rc::new(VecModel::default());
 }
 
 /// Installs the (empty) pane models. Call once, on the UI thread.
 pub fn install(window: &MainWindow) {
     LOCAL.with(|m| window.set_browser_local_rows(ModelRc::from(Rc::clone(m))));
     REMOTE.with(|m| window.set_browser_remote_rows(ModelRc::from(Rc::clone(m))));
+    LOCAL_PLACES.with(|m| window.set_browser_local_places(ModelRc::from(Rc::clone(m))));
+    REMOTE_PLACES.with(|m| window.set_browser_remote_places(ModelRc::from(Rc::clone(m))));
+}
+
+/// Filters the open folder in place by `query` (live Finder search).
+pub fn set_search(window: &MainWindow, remote: bool, query: String) {
+    STATE.with(|s| s.borrow_mut().side_mut(remote).set_search(query));
+    show(window);
 }
 
 /// Opens the browser for device `partner` (`title` = its name): without an open session one is requested for
@@ -663,10 +710,27 @@ fn show(window: &MainWindow) {
         window.set_browser_remote_sort(s.remote.key.index());
         window.set_browser_local_sort_desc(s.local.desc);
         window.set_browser_remote_sort_desc(s.remote.desc);
+        window.set_browser_local_search(s.local.search.clone().into());
+        window.set_browser_remote_search(s.remote.search.clone().into());
         LOCAL.with(|m| fill(m, &s.local));
         REMOTE.with(|m| fill(m, &s.remote));
+        LOCAL_PLACES.with(|m| fill_places(m, &s.local));
+        REMOTE_PLACES.with(|m| fill_places(m, &s.remote));
     });
     show_counts(window);
+}
+
+fn fill_places(model: &VecModel<PlaceItem>, side: &Side) {
+    let items: Vec<PlaceItem> = side
+        .places
+        .iter()
+        .map(|(name, path, is_drive)| PlaceItem {
+            name: name.clone().into(),
+            path: path.clone().into(),
+            is_drive: *is_drive,
+        })
+        .collect();
+    model.set_vec(items);
 }
 
 fn fill(model: &VecModel<FileRow>, side: &Side) {

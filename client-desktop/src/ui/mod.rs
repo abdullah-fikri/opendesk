@@ -72,6 +72,7 @@ pub fn bind(win: &MainWindow, ctx: &Ctx, history: &Arc<History>, settings: &Sett
     win.set_mic_on_at_start(settings.mic_on_at_start());
     win.set_pointer_lock(settings.pointer_lock());
     win.global::<Theme>().set_appearance(settings.appearance());
+    win.global::<Theme>().set_accent_index(settings.accent());
     follow_system_theme(win);
     crate::infra::pointer_lock::set_allowed(settings.pointer_lock());
     win.set_is_admin(ctx.edition == Edition::Admin);

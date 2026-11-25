@@ -49,9 +49,15 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer_lock: Option<bool>,
     /// Appearance of the window: dark, light, or unset to follow the system; read it with
-    /// [`Settings::appearance`].
+    /// [`Settings::appearance`]. Kept for rollback compatibility with older builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dark_mode: Option<bool>,
+    /// Extended appearance ("light", "dark", "frosted"); unset follows `dark_mode` / system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_mode: Option<String>,
+    /// Accent color index (0 = Blue, 1 = Red, 2 = Purple, 3 = Green, 4 = Orange, 5 = Graphite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<i32>,
     /// The version whose "What's new" the user has seen (`domain::whats_new`). Empty: an install from before
     /// 1.3.0 or a new one; then nothing is shown and the running version is stored.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -108,6 +114,8 @@ impl Settings {
             mic_on_at_start: None,
             pointer_lock: None,
             dark_mode: None,
+            theme_mode: None,
+            accent_color: None,
             last_seen_version: String::new(),
             show_whats_new: true,
         }
@@ -125,13 +133,23 @@ impl Settings {
         self.pointer_lock.unwrap_or(false)
     }
 
-    /// Appearance (`Theme.appearance` in the UI): 0 = follow the system (default), 1 = light, 2 = dark.
+    /// Appearance (`Theme.appearance` in the UI): 0 = follow the system (default), 1 = light, 2 = dark, 3 = frosted.
     pub fn appearance(&self) -> i32 {
-        match self.dark_mode {
-            None => 0,
-            Some(false) => 1,
-            Some(true) => 2,
+        match self.theme_mode.as_deref() {
+            Some("frosted") => 3,
+            Some("dark") => 2,
+            Some("light") => 1,
+            _ => match self.dark_mode {
+                None => 0,
+                Some(false) => 1,
+                Some(true) => 2,
+            },
         }
+    }
+
+    /// Accent color (`Theme.accent-index` in the UI): 0..=5, defaults to 0 (Blue).
+    pub fn accent(&self) -> i32 {
+        self.accent_color.unwrap_or(0).clamp(0, 5)
     }
 
     /// The viewer performance preset; a config from before presets maps its `max_fps` choice.

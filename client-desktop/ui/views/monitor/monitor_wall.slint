@@ -6,7 +6,7 @@
 import { MonitorTile, MonitorPick } from "../../types.slint";
 import { Theme, Brand } from "../../theme.slint";
 import { Glyph } from "../../components/glyph.slint";
-import { Btn, Seg, SegWrap, Pop, AppearancePicker } from "../../components/controls.slint";
+import { Btn, Seg, SegWrap, Pop } from "../../components/controls.slint";
 import { DragArea } from "../../components/window_frame.slint";
 import { MonitorTileView } from "monitor_tile.slint";
 import { MonitorPicker } from "monitor_picker.slint";
@@ -384,26 +384,6 @@ export component MonitorWallView inherits Rectangle {
                     all: root.all;
                     set_all(a) => { root.set_all(a); }
                     toggle_host(id) => { root.toggle_host(id); }
-                }
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
-                }
-                HorizontalLayout {
-                    height: 46px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: "Appearance";
-                        color: Theme.text-2;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                    }
-                    AppearancePicker {
-                        y: (parent.height - self.height) / 2;
-                        chosen(a) => { root.save_appearance(a); }
-                    }
                 }
             }
         }

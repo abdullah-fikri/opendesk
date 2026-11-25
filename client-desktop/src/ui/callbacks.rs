@@ -133,6 +133,10 @@ fn bind_device_settings(win: &MainWindow, ctx: &Ctx) {
     let weak = win.as_weak();
     win.on_whats_new_closed(settings::whats_new_seen);
     win.on_save_appearance(settings::set_appearance);
+    win.on_save_accent(settings::set_accent);
+    win.on_copy_device_id(move |id| {
+        let _ = core_engine::clipboard::set_text(&id);
+    });
     win.on_save_mic_on_at_start(move |on| {
         settings::set_mic_on_at_start(on);
         if let Some(w) = weak.upgrade() {
@@ -305,6 +309,7 @@ fn bind_sessions(win: &MainWindow, ctx: &Ctx) {
     on!(win, ctx, on_browser_upload, |w, _c| browser::upload(&w));
     on!(win, ctx, on_browser_download, |w, _c| browser::download(&w));
     on!(win, ctx, on_browser_refresh, |w, _c| browser::refresh(&w));
+    on!(win, ctx, on_browser_search, |w, _c, remote, q| browser::set_search(&w, remote, q.to_string()));
     on!(win, ctx, on_set_stats_overlay, |_w, c, on| controller::set_stats_overlay(c, on));
     on!(win, ctx, on_session_toggle_mic, |_w, c, id| {
         if c.viewers.is_live(&id) {

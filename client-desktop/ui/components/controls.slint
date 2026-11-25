@@ -41,23 +41,24 @@ export component Btn inherits Rectangle {
     callback clicked();
 
     property <bool> hot: ta.has-hover && root.enabled;
-    property <color> fg: root.kind == "acc" ? #ffffff
-        : root.kind == "tint" ? (root.hot ? #ffffff : Theme.accent-tx)
+    property <color> fg: root.kind == "acc" || root.kind == "danger" ? #ffffff
+        : root.kind == "tint" ? (root.hot ? #ffffff : Theme.accent)
         : root.kind == "ghost" ? (root.hot ? Theme.text : Theme.text-2)
-        : root.kind == "link" ? Theme.blue
+        : root.kind == "link" ? Theme.accent
         : Theme.text;
 
     height: root.large ? 34px : 28px;
     min-width: root.label == "" ? root.height : row.preferred-width;
     horizontal-stretch: 0;
-    border-radius: root.large ? 9px : 7px;
+    border-radius: root.large ? 8px : 7px;
     opacity: root.enabled ? 1.0 : 0.4;
     background: root.kind == "acc" ? (root.hot ? Theme.accent-hover : Theme.accent)
+        : root.kind == "danger" ? (root.hot ? Theme.danger.darker(0.1) : Theme.danger)
         : root.kind == "tint" ? (root.hot ? Theme.accent : Theme.accent-soft)
         : root.kind == "ghost" ? (root.on ? Theme.hover2 : root.hot ? Theme.hover-soft : transparent)
         : root.kind == "link" ? (root.hot ? Theme.blue-soft : transparent)
         : (root.on || root.hot) ? Theme.hover2 : Theme.field;
-    animate background { duration: 120ms; }
+    animate background { duration: 170ms; }
 
     ta := TouchArea {
         mouse-cursor: root.enabled ? pointer : default;
@@ -189,14 +190,14 @@ export component Switch inherits Rectangle {
     }
 }
 
-// White (dark: grey) rounded group with the soft card shadow.
+// White (dark: grey, frosted: crystal glass) rounded group with the soft card shadow.
 export component Card inherits Rectangle {
-    background: Theme.surf;
+    background: Theme.card-fill;
     border-radius: Theme.radius-lg;
     drop-shadow-blur: Theme.shadow-blur;
-    drop-shadow-offset-y: 3px;
+    drop-shadow-offset-y: 1px;
     drop-shadow-color: Theme.shadow;
-    border-width: Theme.dark ? 0.5px : 0px;
+    border-width: 1px;
     border-color: Theme.card-edge;
 }
 
