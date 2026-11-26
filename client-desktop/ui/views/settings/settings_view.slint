@@ -163,10 +163,10 @@ component NoteRow inherits Rectangle {
     }
 }
 
-// Visual theme preview card (Light / Dark / Auto / Frosted) matching macOS System Settings.
+// Visual theme preview card (Light / Dark / Auto) matching macOS System Settings.
 component ThemeThumb inherits VerticalLayout {
     in property <string> label;
-    in property <int> mode; // 1 = Light, 2 = Dark, 0 = Auto, 3 = Frosted
+    in property <int> mode; // 1 = Light, 2 = Dark, 0 = Auto
     in property <bool> active: false;
     callback clicked();
 
@@ -181,7 +181,6 @@ component ThemeThumb inherits VerticalLayout {
         clip: true;
         background: root.mode == 1 ? @linear-gradient(135deg, #F2F2F5 0%, #E4E4EA 100%)
             : root.mode == 2 ? @linear-gradient(135deg, #2A2A2F 0%, #18181B 100%)
-            : root.mode == 3 ? @linear-gradient(145deg, #D9E2EC 0%, #E8EEF5 50%, #CFD9E6 100%)
             : @linear-gradient(90deg, #F2F2F5 0%, #F2F2F5 50%, #1F1F23 50%, #1F1F23 100%);
         animate border-color { duration: 170ms; }
 
@@ -192,9 +191,7 @@ component ThemeThumb inherits VerticalLayout {
             width: parent.width - 16px;
             height: parent.height - 20px;
             border-radius: 6px;
-            background: root.mode == 2 ? #2D2D32eb : root.mode == 3 ? #FFFFFF7A : #FFFFFFd9;
-            border-width: root.mode == 3 ? 1px : 0px;
-            border-color: #FFFFFFa6;
+            background: root.mode == 2 ? #2D2D32eb : #FFFFFFd9;
             drop-shadow-blur: 4px;
             drop-shadow-offset-y: 1px;
             drop-shadow-color: #0000001f;
@@ -468,7 +465,7 @@ export component SettingsView inherits Rectangle {
                                     VerticalLayout {
                                         spacing: 2px;
                                         Text { text: "Theme"; color: Theme.text; font-size: 13.5px; font-weight: 500; }
-                                        Text { text: "Soft Light, Dark, Auto, or translucent Frosted glass."; color: Theme.text-2; font-size: 12px; }
+                                        Text { text: "Soft Light, Dark, or match your system."; color: Theme.text-2; font-size: 12px; }
                                     }
                                     HorizontalLayout {
                                         spacing: 12px;
@@ -489,12 +486,6 @@ export component SettingsView inherits Rectangle {
                                             mode: 0;
                                             active: Theme.appearance == 0;
                                             clicked => { Theme.appearance = 0; root.save_appearance(0); }
-                                        }
-                                        ThemeThumb {
-                                            label: "Frosted";
-                                            mode: 3;
-                                            active: Theme.appearance == 3;
-                                            clicked => { Theme.appearance = 3; root.save_appearance(3); }
                                         }
                                     }
                                 }

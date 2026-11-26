@@ -1,16 +1,15 @@
-// Colors, sizes and stroke icons shared by every view: the OpenDesk redesign's palette in Light, Dark, Auto, and Frosted.
-// `Theme.appearance` picks system (0), light (1), dark (2), or frosted (3); `Theme.accent-index` picks the accent hue (0..5).
+// Colors, sizes and stroke icons shared by every view: the OpenDesk redesign's palette in Light, Dark, and Auto.
+// `Theme.appearance` picks system (0), light (1), or dark (2); `Theme.accent-index` picks the accent hue (0..5).
 
 import { Palette } from "std-widgets.slint";
 
 export global Theme {
-    // 0 = follow the system (Auto), 1 = Light, 2 = Dark, 3 = Frosted.
+    // 0 = follow the system (Auto), 1 = Light, 2 = Dark.
     in-out property <int> appearance: 0;
     // 0 = Blue, 1 = Red, 2 = Purple, 3 = Green, 4 = Orange, 5 = Graphite.
     in-out property <int> accent-index: 0;
     // The system's setting. Slint's report by default; on Windows Rust sets it from the registry and keeps it current.
     in property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
-    out property <bool> frosted: appearance == 3;
     out property <bool> dark: appearance == 2 || (appearance == 0 && system-dark);
 
     // ---- Accent palette (selected in Settings -> Appearance)
@@ -21,12 +20,12 @@ export global Theme {
         : accent-index == 5 ? (dark ? #94A3B8 : #64748B)
         : (dark ? #0A84FF : #0071E3);
     out property <color> accent-hover: accent.darker(0.10);
-    out property <color> accent-soft: accent-index == 1 ? (dark ? #E5485829 : frosted ? #D9384824 : #D938481a)
-        : accent-index == 2 ? (dark ? #A78BFA29 : frosted ? #8B5CF624 : #8B5CF61a)
-        : accent-index == 3 ? (dark ? #34D38B29 : frosted ? #22A06B24 : #22A06B1a)
-        : accent-index == 4 ? (dark ? #FB923C29 : frosted ? #F9731624 : #F973161a)
-        : accent-index == 5 ? (dark ? #94A3B829 : frosted ? #64748B24 : #64748B1a)
-        : (dark ? #0A84FF29 : frosted ? #0071E326 : #0071E317);
+    out property <color> accent-soft: accent-index == 1 ? (dark ? #E5485829 : #D938481a)
+        : accent-index == 2 ? (dark ? #A78BFA29 : #8B5CF61a)
+        : accent-index == 3 ? (dark ? #34D38B29 : #22A06B1a)
+        : accent-index == 4 ? (dark ? #FB923C29 : #F973161a)
+        : accent-index == 5 ? (dark ? #94A3B829 : #64748B1a)
+        : (dark ? #0A84FF29 : #0071E317);
     out property <color> accent-line: accent-index == 1 ? #D9384866
         : accent-index == 2 ? #8B5CF666
         : accent-index == 3 ? #22A06B66
@@ -40,57 +39,59 @@ export global Theme {
     out property <color> accent-tx: dark ? #FF7A85 : #C92A3A;
     out property <color> accent-mark: dark ? #EC4A57 : #D93848;
 
-    // ---- Surfaces (native macOS Light/Dark/Frosted: surface close to bg, no SaaS borders)
-    out property <color> bg: frosted ? #EEF2F870 : dark ? #18181B : #F2F2F5;
+    // ---- Surfaces (native macOS Light/Dark: surface close to bg, no SaaS borders)
+    out property <color> bg: dark ? #18181B : #F2F2F5;
+    // Appbar matches the main page background seamlessly (translucent in scroll views so cards blur behind).
+    out property <color> topbar-bg: dark ? #18181BE0 : #F2F2F5E0;
     out property <color> side: glass-primary-bg;
-    out property <color> surf: frosted ? #FFFFFF85 : dark ? #202024 : #F9F9FB;
-    out property <color> surf2: frosted ? #FFFFFF52 : dark ? #27272C : #EAEAEF;
+    out property <color> surf: dark ? #202024 : #F9F9FB;
+    out property <color> surf2: dark ? #27272C : #EAEAEF;
     out property <color> elev: glass-pop-bg;
-    out property <color> card-hover: frosted ? #FFFFFFAD : dark ? #28282D : #FFFFFF;
+    out property <color> card-hover: dark ? #28282D : #FFFFFF;
     out property <color> card-sel: accent-soft;
-    out property <brush> card-fill: frosted ? @linear-gradient(165deg, #FFFFFF94 0%, #FFFFFF66 100%) : surf;
-    out property <brush> card-hover-fill: frosted ? @linear-gradient(165deg, #FFFFFFBA 0%, #FFFFFF8C 100%) : card-hover;
-    // Cards are borderless in Light/Dark; Frosted uses an ultra-faint edge catch.
-    out property <color> card-edge: frosted ? #FFFFFF3D : transparent;
-    out property <color> card-hover-edge: frosted ? #FFFFFF59 : dark ? #ffffff18 : #00000014;
+    out property <brush> card-fill: surf;
+    out property <brush> card-hover-fill: card-hover;
+    // Cards are borderless in Light/Dark.
+    out property <color> card-edge: transparent;
+    out property <color> card-hover-edge: dark ? #ffffff18 : #00000014;
     // 1px top specular catch for grounded cards (replaces full grey box outlines).
-    out property <color> card-top-spec: frosted ? #FFFFFF85 : dark ? #FFFFFF0E : #FFFFFFB3;
+    out property <color> card-top-spec: dark ? #FFFFFF0E : #FFFFFFB3;
 
     // ---- 4-Tier Liquid Glass Material Hierarchy (native Slint 1.19 backdrop-blur)
-    // 1. Primary Glass: sidebar, navigation surfaces, window header bars.
-    out property <color> glass-primary-bg: frosted ? #F4F7FC66 : dark ? #202025C7 : #EAEAEEC2;
+    // 1. Primary Glass: sidebar, navigation surfaces, window tab bars.
+    out property <color> glass-primary-bg: dark ? #202025C7 : #EAEAEEC2;
     out property <length> glass-primary-blur: 20px;
-    out property <color> glass-primary-spec: frosted ? #FFFFFF80 : dark ? #FFFFFF12 : #FFFFFF66;
-    out property <color> glass-primary-shadow: frosted ? #0A142614 : dark ? #0000002E : #00000008;
+    out property <color> glass-primary-spec: dark ? #FFFFFF12 : #FFFFFF66;
+    out property <color> glass-primary-shadow: dark ? #0000002E : #00000008;
 
     // 2. Floating Glass: floating toolbars, search pill, transfer panel, quick controls.
-    out property <color> glass-float-bg: frosted ? #FFFFFF6E : dark ? #26262CB0 : #F7F7FAA8;
-    out property <color> glass-float-focus: frosted ? #FFFFFFA8 : dark ? #2E2E35D9 : #FFFFFFD9;
+    out property <color> glass-float-bg: dark ? #26262CB0 : #F7F7FAA8;
+    out property <color> glass-float-focus: dark ? #2E2E35D9 : #FFFFFFD9;
     out property <length> glass-float-blur: 26px;
-    out property <color> glass-float-spec: frosted ? #FFFFFFAD : dark ? #FFFFFF1F : #FFFFFF99;
-    out property <color> glass-float-rim: frosted ? #FFFFFF66 : dark ? #FFFFFF14 : #FFFFFF5C;
-    out property <color> glass-float-shadow: frosted ? #0B132421 : dark ? #0000004D : #00000014;
+    out property <color> glass-float-spec: dark ? #FFFFFF1F : #FFFFFF99;
+    out property <color> glass-float-rim: dark ? #FFFFFF14 : #FFFFFF5C;
+    out property <color> glass-float-shadow: dark ? #0000004D : #00000014;
 
     // 3. Popover Glass: context menus, dropdowns, tooltips, host info popover.
-    out property <color> glass-pop-bg: frosted ? #F7F9FDE0 : dark ? #28282FE0 : #FAFBFCE0;
+    out property <color> glass-pop-bg: dark ? #28282FE0 : #FAFBFCE0;
     out property <length> glass-pop-blur: 28px;
-    out property <color> glass-pop-spec: frosted ? #FFFFFFBA : dark ? #FFFFFF21 : #FFFFFFAD;
-    out property <color> glass-pop-rim: frosted ? #FFFFFF6B : dark ? #FFFFFF1A : #00000012;
-    out property <color> glass-pop-shadow: frosted ? #09112142 : dark ? #00000085 : #00000026;
+    out property <color> glass-pop-spec: dark ? #FFFFFF21 : #FFFFFFAD;
+    out property <color> glass-pop-rim: dark ? #FFFFFF1A : #00000012;
+    out property <color> glass-pop-shadow: dark ? #00000085 : #00000026;
 
     // 4. Modal Glass: dialogs and floating sheets over dimmed scrim.
-    out property <color> glass-modal-bg: frosted ? #F8FAFFE3 : dark ? #26262CE8 : #FCFCFEE8;
+    out property <color> glass-modal-bg: dark ? #26262CE8 : #FCFCFEE8;
     out property <length> glass-modal-blur: 36px;
-    out property <color> glass-modal-spec: frosted ? #FFFFFFCC : dark ? #FFFFFF24 : #FFFFFFBF;
-    out property <color> glass-modal-rim: frosted ? #FFFFFF73 : dark ? #FFFFFF1C : #00000012;
-    out property <color> glass-modal-shadow: frosted ? #08102057 : dark ? #0000009E : #00000033;
+    out property <color> glass-modal-spec: dark ? #FFFFFF24 : #FFFFFFBF;
+    out property <color> glass-modal-rim: dark ? #FFFFFF1C : #00000012;
+    out property <color> glass-modal-shadow: dark ? #0000009E : #00000033;
 
-    out property <color> line: frosted ? #0F172A12 : dark ? #ffffff12 : #0000000F;
-    out property <color> hover-soft: frosted ? #FFFFFF52 : dark ? #ffffff0d : #00000009;
-    out property <color> hover2: frosted ? #FFFFFF80 : dark ? #ffffff1a : #00000012;
-    out property <color> field: frosted ? #FFFFFF61 : dark ? #ffffff10 : #0000000A;
-    out property <color> field-focus: frosted ? #FFFFFFB3 : dark ? #2C2C32 : #FFFFFF;
-    out property <color> segon: frosted ? #FFFFFFCC : dark ? #3B3B42 : #FFFFFF;
+    out property <color> line: dark ? #ffffff12 : #0000000F;
+    out property <color> hover-soft: dark ? #ffffff0d : #00000009;
+    out property <color> hover2: dark ? #ffffff1a : #00000012;
+    out property <color> field: dark ? #ffffff10 : #0000000A;
+    out property <color> field-focus: dark ? #2C2C32 : #FFFFFF;
+    out property <color> segon: dark ? #3B3B42 : #FFFFFF;
     out property <color> inp: field;
 
     // Neutral focus border (plain, no blue outline)
@@ -105,19 +106,19 @@ export global Theme {
     out property <color> purple: dark ? #A78BFA : #8B5CF6;
     out property <color> cyan: dark ? #38BDF8 : #0284C7;
     out property <color> scrim: dark ? #0000007A : #00000047;
-    out property <color> tog-off: frosted ? #0F172A2E : dark ? #ffffff33 : #00000029;
-    out property <color> wallbg: frosted ? #E6ECF578 : dark ? #161619 : #ECECF0;
+    out property <color> tog-off: dark ? #ffffff33 : #00000029;
+    out property <color> wallbg: dark ? #161619 : #ECECF0;
     out property <color> wallbar: glass-primary-bg;
-    out property <color> emptyslot: frosted ? #FFFFFF33 : dark ? #ffffff0a : #0000000a;
+    out property <color> emptyslot: dark ? #ffffff0a : #0000000a;
 
     // Dual-layer card elevation: wide ambient shadow + tight contact shadow.
-    out property <color> shadow-ambient: frosted ? #0D152614 : dark ? #00000038 : #0000000A;
-    out property <length> shadow-ambient-blur: frosted ? 16px : dark ? 16px : 14px;
+    out property <color> shadow-ambient: dark ? #00000038 : #0000000A;
+    out property <length> shadow-ambient-blur: dark ? 16px : 14px;
     out property <length> shadow-ambient-y: 4px;
-    out property <color> shadow-ambient-hover: frosted ? #0D152624 : dark ? #00000052 : #00000014;
-    out property <length> shadow-ambient-hover-blur: frosted ? 24px : dark ? 24px : 22px;
+    out property <color> shadow-ambient-hover: dark ? #00000052 : #00000014;
+    out property <length> shadow-ambient-hover-blur: dark ? 24px : 22px;
     out property <length> shadow-ambient-hover-y: 7px;
-    out property <color> shadow-contact: frosted ? #0D152617 : dark ? #0000004D : #0000000D;
+    out property <color> shadow-contact: dark ? #0000004D : #0000000D;
     out property <length> shadow-contact-blur: 3px;
     out property <length> shadow-contact-y: 1px;
 
@@ -140,9 +141,9 @@ export global Theme {
     out property <color> hover: hover2;
     out property <color> divider: line;
     out property <color> border: card-hover-edge;
-    out property <color> text: frosted ? #13161F : dark ? #F2F2F5 : #1D1D1F;
-    out property <color> text-2: frosted ? #444B5A : dark ? #A6A6AF : #585860;
-    out property <color> text-3: frosted ? #687082 : dark ? #787882 : #80808A;
+    out property <color> text: dark ? #F2F2F5 : #1D1D1F;
+    out property <color> text-2: dark ? #A6A6AF : #585860;
+    out property <color> text-3: dark ? #787882 : #80808A;
     out property <color> ok: green;
     out property <color> relay: blue;
     out property <color> wait: amber;

@@ -94,12 +94,11 @@ pub fn set_pointer_lock(on: bool) {
     logger::info("settings", &format!("Pointer lock for games: {}", if on { "on" } else { "off" }));
 }
 
-/// Stores the window's appearance: 0 = follow the system, 1 = light, 2 = dark, 3 = frosted.
+/// Stores the window's appearance: 0 = follow the system, 1 = light, 2 = dark.
 pub fn set_appearance(appearance: i32) {
     let (dark, mode, name) = match appearance {
         1 => (Some(false), Some("light".to_string()), "light"),
         2 => (Some(true), Some("dark".to_string()), "dark"),
-        3 => (Some(false), Some("frosted".to_string()), "frosted"),
         _ => (None, None, "system"),
     };
     let mut settings = storage::load_settings();

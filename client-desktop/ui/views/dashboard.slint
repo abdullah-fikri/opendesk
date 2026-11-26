@@ -170,8 +170,6 @@ component DeviceCard inherits Rectangle {
 
     border-radius: 13px;
     background: root.selected ? Theme.card-sel : ta.has-hover ? Theme.card-hover-fill : Theme.card-fill;
-    border-width: Theme.frosted && !root.selected ? 0.5px : 0px;
-    border-color: Theme.card-edge;
     // Wide ambient shadow (lifts smoothly on hover, settles when selected)
     drop-shadow-blur: root.selected ? 0px : ta.has-hover ? Theme.shadow-ambient-hover-blur : Theme.shadow-ambient-blur;
     drop-shadow-offset-y: root.selected ? 0px : ta.has-hover ? Theme.shadow-ambient-hover-y : Theme.shadow-ambient-y;
@@ -1828,25 +1826,18 @@ export component DashboardView inherits FocusScope {
                 }
             }
 
-            // Floating Glass Top Bar: sits over the scroll area so scrolled cards blur live beneath it.
+            // Seamless Top Bar: matches the main page background; scrolled cards softly blur beneath it.
             top := Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: 56px;
-                background: Theme.glass-float-bg;
-                backdrop-blur: Theme.glass-float-blur;
+                background: Theme.topbar-bg;
+                backdrop-blur: 16px;
                 property <length> pr: root.as_new_session_page ? 20px : 150px;
                 property <length> cy: 14px;
                 property <length> room: self.width - 2 * (tools.width + self.pr + 16px);
 
-                Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: 1px;
-                    background: Theme.glass-float-spec;
-                }
                 DragArea { }
 
                 Rectangle {

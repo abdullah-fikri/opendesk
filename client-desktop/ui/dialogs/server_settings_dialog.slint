@@ -122,7 +122,6 @@ export component ServerSettingsModal inherits Rectangle {
                     Seg { horizontal-stretch: 1; label: "Light"; selected: Theme.appearance == 1; clicked => { Theme.appearance = 1; root.save_appearance(1); } }
                     Seg { horizontal-stretch: 1; label: "Dark"; selected: Theme.appearance == 2; clicked => { Theme.appearance = 2; root.save_appearance(2); } }
                     Seg { horizontal-stretch: 1; label: "Auto"; selected: Theme.appearance == 0; clicked => { Theme.appearance = 0; root.save_appearance(0); } }
-                    Seg { horizontal-stretch: 1; label: "Frosted"; selected: Theme.appearance == 3; clicked => { Theme.appearance = 3; root.save_appearance(3); } }
                 }
             }
 

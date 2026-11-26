@@ -52,7 +52,7 @@ pub struct Settings {
     /// [`Settings::appearance`]. Kept for rollback compatibility with older builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dark_mode: Option<bool>,
-    /// Extended appearance ("light", "dark", "frosted"); unset follows `dark_mode` / system.
+    /// Extended appearance ("light", "dark"); unset follows `dark_mode` / system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_mode: Option<String>,
     /// Accent color index (0 = Blue, 1 = Red, 2 = Purple, 3 = Green, 4 = Orange, 5 = Graphite).
@@ -133,12 +133,12 @@ impl Settings {
         self.pointer_lock.unwrap_or(false)
     }
 
-    /// Appearance (`Theme.appearance` in the UI): 0 = follow the system (default), 1 = light, 2 = dark, 3 = frosted.
+    /// Appearance (`Theme.appearance` in the UI): 0 = follow the system (default), 1 = light, 2 = dark.
     pub fn appearance(&self) -> i32 {
         match self.theme_mode.as_deref() {
-            Some("frosted") => 3,
             Some("dark") => 2,
             Some("light") => 1,
+            Some("frosted") => 0,
             _ => match self.dark_mode {
                 None => 0,
                 Some(false) => 1,

@@ -43,7 +43,7 @@ export component MainWindow inherits Window {
     min-height: sessions.length > 0 ? 560px : 480px;
     preferred-width: 1200px;
     preferred-height: 780px;
-    background: Theme.frosted ? @linear-gradient(145deg, #D9E2EC 0%, #E8EEF5 48%, #CFD9E6 100%) : Theme.bg;
+    background: Theme.bg;
     default-font-size: 13px;
     default-font-family: "Inter";
 
@@ -78,7 +78,7 @@ export component MainWindow inherits Window {
     callback host_filter_changed();
     // Devices as cards (0) or a list (1).
     in-out property <int> dashboard_view_mode: 0;
-    // Appearance (0 = system, 1 = light, 2 = dark, 3 = frosted) and accent color (0..5).
+    // Appearance (0 = system, 1 = light, 2 = dark) and accent color (0..5).
     callback save_appearance(int);
     callback save_accent(int);
     callback copy_device_id(string);
