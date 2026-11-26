@@ -62,7 +62,7 @@ export component NavItem inherits Rectangle {
     }
 }
 
-// Platform icon badge with crisp gradient depth and solid borderless status dot.
+// Platform icon badge: saturated when online, desaturated platform hue + opacity when offline, smooth status transition.
 component PlatformTile inherits Rectangle {
     in property <string> platform;
     in property <bool> online: false;
@@ -78,20 +78,24 @@ component PlatformTile inherits Rectangle {
     width: root.edge;
     height: root.edge;
 
-    // Gradient badge with minimal neutral shadow (no heavy bottom glow)
+    // Gradient badge: desaturated platform tint when offline (never a flat dead-grey block).
     Rectangle {
         width: root.edge;
         height: root.edge;
         border-radius: root.edge * 0.25;
         clip: true;
+        opacity: root.muted ? 0.72 : 1.0;
         drop-shadow-blur: 2px;
         drop-shadow-offset-y: 1px;
-        drop-shadow-color: root.muted ? #00000014 : #00000024;
+        drop-shadow-color: root.muted ? #00000010 : #00000022;
         background: root.muted
-            ? @linear-gradient(160deg, #9CA3AF 0%, #6B7280 100%)
+            ? (root.is_win ? @linear-gradient(160deg, #8BA6BF 0%, #6D87A0 100%)
+                : root.is_mobile ? @linear-gradient(160deg, #8BB39E 0%, #6B9480 100%)
+                : @linear-gradient(160deg, #9197A3 0%, #737985 100%))
             : root.is_win ? @linear-gradient(160deg, #1EB8F5 0%, #0078D4 100%)
             : root.is_mobile ? @linear-gradient(160deg, #3CD986 0%, #1E9E5B 100%)
             : @linear-gradient(160deg, #7C8494 0%, #525968 100%);
+        animate opacity { duration: 260ms; easing: ease-out; }
 
         // Crisp subtle top inner edge
         Rectangle {
@@ -109,7 +113,7 @@ component PlatformTile inherits Rectangle {
         }
     }
 
-    // Solid status dot (no border, no outer halo ring)
+    // Solid status dot with smooth online/offline color transition
     if root.show_dot: Rectangle {
         x: root.edge - 7px;
         y: root.edge - 7px;
@@ -117,6 +121,7 @@ component PlatformTile inherits Rectangle {
         height: 9px;
         border-radius: 4.5px;
         background: root.online ? Theme.green : Theme.text-3;
+        animate background { duration: 260ms; easing: ease-out; }
     }
 }
 
@@ -144,12 +149,12 @@ component SectionHead inherits HorizontalLayout {
     }
 }
 
-// Redesigned Device Card:
-// - Roomier padding & height (84px)
-// - No permanent Connect button, no hover hostname, no corner buttons
-// - No hover translateY
-// - Selected state changes background only (subtle accent tint, NO border)
-// - 170ms hover transition
+// Native Desktop Collection Device Card:
+// - Borderless (surface close to background, no SaaS grey outline)
+// - Dual-layer elevation: wide ambient shadow (outer) + tight contact shadow (inner)
+// - Hover uses luminance + elevation lift (no blue border, no translateY)
+// - Selected uses soft transparent accent tint only
+// - Offline uses opacity + desaturated platform hue with smooth 260ms status transition
 component DeviceCard inherits Rectangle {
     in property <string> name;
     in property <string> desk_id;
@@ -165,15 +170,38 @@ component DeviceCard inherits Rectangle {
 
     border-radius: 13px;
     background: root.selected ? Theme.card-sel : ta.has-hover ? Theme.card-hover-fill : Theme.card-fill;
-    border-width: 1px;
-    border-color: root.selected ? transparent : ta.has-hover ? Theme.card-hover-edge : Theme.card-edge;
-    drop-shadow-blur: root.selected ? 0px : ta.has-hover ? Theme.shadow-hover-blur : Theme.shadow-blur;
-    drop-shadow-offset-y: root.selected ? 0px : ta.has-hover ? 4px : 1px;
-    drop-shadow-color: root.selected ? transparent : ta.has-hover ? Theme.shadow-hover : Theme.shadow;
-    opacity: root.dim ? (ta.has-hover ? 0.86 : 0.62) : 1.0;
-    animate background { duration: 170ms; }
-    animate border-color { duration: 170ms; }
-    animate opacity { duration: 170ms; }
+    border-width: Theme.frosted && !root.selected ? 0.5px : 0px;
+    border-color: Theme.card-edge;
+    // Wide ambient shadow (lifts smoothly on hover, settles when selected)
+    drop-shadow-blur: root.selected ? 0px : ta.has-hover ? Theme.shadow-ambient-hover-blur : Theme.shadow-ambient-blur;
+    drop-shadow-offset-y: root.selected ? 0px : ta.has-hover ? Theme.shadow-ambient-hover-y : Theme.shadow-ambient-y;
+    drop-shadow-color: root.selected ? transparent : ta.has-hover ? Theme.shadow-ambient-hover : Theme.shadow-ambient;
+    opacity: root.dim ? (ta.has-hover ? 0.84 : 0.60) : 1.0;
+    animate background { duration: 180ms; easing: ease-out; }
+    animate drop-shadow-blur { duration: 200ms; easing: ease-out; }
+    animate drop-shadow-offset-y { duration: 200ms; easing: ease-out; }
+    animate drop-shadow-color { duration: 200ms; easing: ease-out; }
+    animate opacity { duration: 260ms; easing: ease-out; }
+
+    // Tight contact shadow + subtle top edge specular catch (no full border)
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 13px;
+        background: root.selected ? transparent : ta.has-hover ? Theme.card-hover-fill : Theme.card-fill;
+        drop-shadow-blur: root.selected ? 0px : Theme.shadow-contact-blur;
+        drop-shadow-offset-y: root.selected ? 0px : Theme.shadow-contact-y;
+        drop-shadow-color: root.selected ? transparent : Theme.shadow-contact;
+        animate background { duration: 180ms; easing: ease-out; }
+
+        if !root.selected: Rectangle {
+            x: 13px;
+            y: 0px;
+            width: max(0px, parent.width - 26px);
+            height: 1px;
+            background: Theme.card-top-spec;
+        }
+    }
 
     ta := TouchArea {
         mouse-cursor: default;
@@ -551,7 +579,8 @@ component GroupColumn inherits Rectangle {
     callback delete_community();
     callback manage();
 
-    background: Theme.side;
+    background: Theme.glass-primary-bg;
+    backdrop-blur: Theme.glass-primary-blur;
 
     VerticalLayout {
         padding-left: 10px;
@@ -846,20 +875,28 @@ export component DashboardView inherits FocusScope {
         }
     }
 
-    // Compact floating Host Information popover (no dark backdrop, no header/footer)
+    // Compact floating Host Information popover (Popover Glass: backdrop blur, specular highlight, no header/footer)
     info-pop := PopupWindow {
         x: max(12px, min(root.dm-x, root.width - 316px));
         y: max(12px, min(root.dm-y, root.height - 210px));
         width: 300px;
         Rectangle {
             width: 300px;
-            background: Theme.elev;
+            background: Theme.glass-pop-bg;
+            backdrop-blur: Theme.glass-pop-blur;
             border-radius: 12px;
-            border-width: 1px;
-            border-color: Theme.pop-edge;
-            drop-shadow-blur: 28px;
-            drop-shadow-offset-y: 10px;
-            drop-shadow-color: Theme.pop-shadow;
+            border-width: 0.5px;
+            border-color: Theme.glass-pop-rim;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: Theme.glass-pop-shadow;
+            Rectangle {
+                x: 12px;
+                y: 0.5px;
+                width: max(0px, parent.width - 24px);
+                height: 1px;
+                background: Theme.glass-pop-spec;
+            }
             VerticalLayout {
                 padding: 14px;
                 spacing: 8px;
@@ -1007,10 +1044,18 @@ export component DashboardView inherits FocusScope {
         padding: 0px;
         spacing: 0px;
 
-        // ---- Sidebar
+        // ---- Sidebar (Primary Glass)
         Rectangle {
             width: root.side_w;
-            background: Theme.side;
+            background: Theme.glass-primary-bg;
+            backdrop-blur: Theme.glass-primary-blur;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Theme.glass-primary-spec;
+            }
             VerticalLayout {
                 padding-left: root.compact_side ? 8px : 12px;
                 padding-right: self.padding-left;
@@ -1222,140 +1267,18 @@ export component DashboardView inherits FocusScope {
             manage => { root.manage_communities(); }
         }
 
-        // ---- Main
-        VerticalLayout {
+        // ---- Main (layered so scrolling devices pass behind the Floating Glass topbar with live backdrop-blur)
+        Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
-            spacing: 0px;
+            clip: true;
 
-            // Top bar: the search centred over the content, view mode, refresh and Settings on the right. The
-            // window buttons sit higher, in the top 32 px of the corner, so the bar's controls start below them and
-            // keep clear of them on the right.
-            top := Rectangle {
-                height: 56px;
-                property <length> pr: root.as_new_session_page ? 20px : 150px;
-                property <length> cy: 20px;
-                // Room for a centred search between the right group and its mirror image on the left.
-                property <length> room: self.width - 2 * (tools.width + self.pr + 16px);
-                DragArea { }
-
-                Rectangle {
-                    x: top.room >= 240px ? (parent.width - self.width) / 2 : root.pad;
-                    y: top.cy;
-                    width: top.room >= 240px ? min(680px, top.room)
-                        : max(120px, parent.width - root.pad - tools.width - top.pr - 16px);
-                    height: 32px;
-                    border-radius: 8px;
-                    background: search-input.has-focus ? Theme.field-focus : search-ta.has-hover ? Theme.hover2 : Theme.field;
-                    border-width: 1px;
-                    border-color: search-input.has-focus ? Theme.card-edge : transparent;
-                    animate background { duration: 170ms; }
-                    animate border-color { duration: 170ms; }
-                    // A click anywhere in the box (icon, placeholder) puts the cursor in it.
-                    search-ta := TouchArea {
-                        mouse-cursor: text;
-                        clicked => { search-input.focus(); }
-                    }
-                    Glyph {
-                        x: 9px;
-                        name: "search";
-                        size: 14px;
-                        tint: Theme.text-3;
-                    }
-                    if root.search_text == "": Text {
-                        x: 34px;
-                        width: parent.width - 68px;
-                        height: parent.height;
-                        text: root.hosts_view ? "Search name, ID, device, platform" : "Search name or ID";
-                        color: Theme.text-3;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    search-input := TextInput {
-                        x: 34px;
-                        width: parent.width - 68px;
-                        height: parent.height;
-                        text <=> root.search_text;
-                        color: Theme.text;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        single-line: true;
-                        edited => { root.search_edited(self.text); }
-                        key-pressed(e) => { root.list_key(e) }
-                    }
-                    if root.search_text != "": Rectangle {
-                        x: parent.width - 26px;
-                        y: 3px;
-                        width: 22px;
-                        height: 22px;
-                        border-radius: 6px;
-                        background: clear-ta.has-hover ? Theme.hover2 : transparent;
-                        clear-ta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.clear_search();
-                                search-input.focus();
-                            }
-                        }
-                        Glyph {
-                            name: "close";
-                            size: 10px;
-                            tint: Theme.text-2;
-                        }
-                    }
-                }
-
-                tools := HorizontalLayout {
-                    x: parent.width - self.width - top.pr;
-                    y: top.cy;
-                    width: self.preferred-width;
-                    height: 28px;
-                    spacing: 8px;
-                    SegWrap {
-                        y: (parent.height - self.height) / 2;
-                        Seg {
-                            icon: "grid";
-                            tip: "Card view";
-                            selected: root.view_mode == 0;
-                            clicked => { root.view_mode = 0; }
-                        }
-                        Seg {
-                            icon: "list";
-                            tip: "List view";
-                            selected: root.view_mode == 1;
-                            clicked => { root.view_mode = 1; }
-                        }
-                    }
-                    if root.hosts_view: Btn {
-                        kind: "ghost";
-                        icon: "refresh";
-                        tip: "Refresh";
-                        clicked => { root.refresh_hosts(); }
-                    }
-                    if !root.as_new_session_page: Rectangle {
-                        width: 9px;
-                        Rectangle {
-                            width: 1px;
-                            height: 18px;
-                            background: Theme.line;
-                        }
-                    }
-                    if !root.as_new_session_page: Btn {
-                        icon: "sliders";
-                        label: root.narrow ? "" : root.is_admin ? "Settings" : "Server";
-                        tip: root.is_admin ? "Settings" : "Relay server and performance";
-                        on: root.settings_shown;
-                        clicked => { root.open_settings(); }
-                    }
-                }
-            }
-
-            // Content
+            // Content (starts below the 56px Floating Glass topbar via padding-top: 64px)
             list-keys := FocusScope {
-                vertical-stretch: 1;
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
                 capture-key-pressed(e) => { root.list_key(e) }
                 key-pressed(e) => {
                     if (e.text == Key.Return && root.selected_id != "") {
@@ -1374,7 +1297,7 @@ export component DashboardView inherits FocusScope {
                     body := VerticalLayout {
                         padding-left: root.pad;
                         padding-right: root.pad - 10px;
-                        padding-top: 8px;
+                        padding-top: 64px;
                         padding-bottom: 40px;
                         spacing: 0px;
 
@@ -1901,6 +1824,139 @@ export component DashboardView inherits FocusScope {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Floating Glass Top Bar: sits over the scroll area so scrolled cards blur live beneath it.
+            top := Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 56px;
+                background: Theme.glass-float-bg;
+                backdrop-blur: Theme.glass-float-blur;
+                property <length> pr: root.as_new_session_page ? 20px : 150px;
+                property <length> cy: 14px;
+                property <length> room: self.width - 2 * (tools.width + self.pr + 16px);
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.glass-float-spec;
+                }
+                DragArea { }
+
+                Rectangle {
+                    x: top.room >= 240px ? (parent.width - self.width) / 2 : root.pad;
+                    y: top.cy;
+                    width: top.room >= 240px ? min(680px, top.room)
+                        : max(120px, parent.width - root.pad - tools.width - top.pr - 16px);
+                    height: 32px;
+                    border-radius: 9px;
+                    background: search-input.has-focus ? Theme.glass-float-focus : search-ta.has-hover ? Theme.hover2 : Theme.field;
+                    border-width: search-input.has-focus ? 0.5px : 0px;
+                    border-color: Theme.card-hover-edge;
+                    animate background { duration: 170ms; easing: ease-out; }
+                    search-ta := TouchArea {
+                        mouse-cursor: text;
+                        clicked => { search-input.focus(); }
+                    }
+                    Glyph {
+                        x: 9px;
+                        name: "search";
+                        size: 14px;
+                        tint: Theme.text-3;
+                    }
+                    if root.search_text == "": Text {
+                        x: 34px;
+                        width: parent.width - 68px;
+                        height: parent.height;
+                        text: root.hosts_view ? "Search name, ID, device, platform" : "Search name or ID";
+                        color: Theme.text-3;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    search-input := TextInput {
+                        x: 34px;
+                        width: parent.width - 68px;
+                        height: parent.height;
+                        text <=> root.search_text;
+                        color: Theme.text;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => { root.search_edited(self.text); }
+                        key-pressed(e) => { root.list_key(e) }
+                    }
+                    if root.search_text != "": Rectangle {
+                        x: parent.width - 26px;
+                        y: 5px;
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 6px;
+                        background: clear-ta.has-hover ? Theme.hover2 : transparent;
+                        clear-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.clear_search();
+                                search-input.focus();
+                            }
+                        }
+                        Glyph {
+                            name: "close";
+                            size: 10px;
+                            tint: Theme.text-2;
+                        }
+                    }
+                }
+
+                tools := HorizontalLayout {
+                    x: parent.width - self.width - top.pr;
+                    y: top.cy + 2px;
+                    width: self.preferred-width;
+                    height: 28px;
+                    spacing: 8px;
+                    SegWrap {
+                        y: (parent.height - self.height) / 2;
+                        Seg {
+                            icon: "grid";
+                            tip: "Card view";
+                            selected: root.view_mode == 0;
+                            clicked => { root.view_mode = 0; }
+                        }
+                        Seg {
+                            icon: "list";
+                            tip: "List view";
+                            selected: root.view_mode == 1;
+                            clicked => { root.view_mode = 1; }
+                        }
+                    }
+                    if root.hosts_view: Btn {
+                        kind: "ghost";
+                        icon: "refresh";
+                        tip: "Refresh";
+                        clicked => { root.refresh_hosts(); }
+                    }
+                    if !root.as_new_session_page: Rectangle {
+                        width: 9px;
+                        Rectangle {
+                            width: 1px;
+                            height: 18px;
+                            background: Theme.line;
+                        }
+                    }
+                    if !root.as_new_session_page: Btn {
+                        icon: "sliders";
+                        label: root.narrow ? "" : root.is_admin ? "Settings" : "Server";
+                        tip: root.is_admin ? "Settings" : "Relay server and performance";
+                        on: root.settings_shown;
+                        clicked => { root.open_settings(); }
                     }
                 }
             }

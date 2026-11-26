@@ -181,7 +181,7 @@ component ThemeThumb inherits VerticalLayout {
         clip: true;
         background: root.mode == 1 ? @linear-gradient(135deg, #F2F2F5 0%, #E4E4EA 100%)
             : root.mode == 2 ? @linear-gradient(135deg, #2A2A2F 0%, #18181B 100%)
-            : root.mode == 3 ? @linear-gradient(155deg, #2B3D50 0%, #485B70 50%, #24303E 100%)
+            : root.mode == 3 ? @linear-gradient(145deg, #D9E2EC 0%, #E8EEF5 50%, #CFD9E6 100%)
             : @linear-gradient(90deg, #F2F2F5 0%, #F2F2F5 50%, #1F1F23 50%, #1F1F23 100%);
         animate border-color { duration: 170ms; }
 
@@ -328,10 +328,18 @@ export component SettingsView inherits Rectangle {
         padding: 0px;
         spacing: 0px;
 
-        // ---- Sidebar (no right border, Appearance moved to its own page)
+        // ---- Sidebar (Primary Glass, no right border)
         Rectangle {
             width: root.compact ? 64px : 228px;
-            background: Theme.side;
+            background: Theme.glass-primary-bg;
+            backdrop-blur: Theme.glass-primary-blur;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Theme.glass-primary-spec;
+            }
             VerticalLayout {
                 padding-left: root.compact ? 8px : 12px;
                 padding-right: self.padding-left;

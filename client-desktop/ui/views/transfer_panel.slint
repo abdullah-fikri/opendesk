@@ -15,12 +15,22 @@ export component TransferPanel inherits Rectangle {
 
     width: 300px;
     height: col.preferred-height;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: Theme.pop-shadow;
-    drop-shadow-offset-y: 4px;
+    border-radius: 12px;
+    background: Theme.glass-float-bg;
+    backdrop-blur: Theme.glass-float-blur;
+    border-width: 0.5px;
+    border-color: Theme.glass-float-rim;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.glass-float-shadow;
+    drop-shadow-offset-y: 8px;
+
+    Rectangle {
+        x: 12px;
+        y: 0.5px;
+        width: max(0px, parent.width - 24px);
+        height: 1px;
+        background: Theme.glass-float-spec;
+    }
 
     col := VerticalLayout {
         padding: 10px;

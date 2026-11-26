@@ -75,10 +75,11 @@ export component MonitorWallView inherits Rectangle {
         padding: 0px;
         spacing: 0px;
 
-        // ---- Header
+        // ---- Header (Primary Glass)
         if !root.fullscreen: Rectangle {
             height: 56px;
-            background: Theme.wallbar;
+            background: Theme.glass-primary-bg;
+            backdrop-blur: Theme.glass-primary-blur;
             DragArea { }
             Rectangle {
                 y: parent.height - 1px;

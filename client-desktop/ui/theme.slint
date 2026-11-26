@@ -40,25 +40,57 @@ export global Theme {
     out property <color> accent-tx: dark ? #FF7A85 : #C92A3A;
     out property <color> accent-mark: dark ? #EC4A57 : #D93848;
 
-    // ---- Surfaces (eye-comfortable Light, clean macOS Dark, translucent Frosted)
-    out property <color> bg: frosted ? #F2F5FA85 : dark ? #1E1E21 : #F5F5F8;
-    out property <color> side: frosted ? #FFFFFF4D : dark ? #252529 : #ECECF0;
-    out property <color> surf: frosted ? #FFFFFF9E : dark ? #2A2A2E : #FFFFFF;
-    out property <color> surf2: frosted ? #FFFFFF66 : dark ? #313136 : #F0F0F4;
-    out property <color> elev: frosted ? #F8FAFEBD : dark ? #28282Df0 : #F8F8FBf0;
-    out property <color> card-hover: frosted ? #FFFFFFC4 : dark ? #313136 : #FFFFFF;
+    // ---- Surfaces (native macOS Light/Dark/Frosted: surface close to bg, no SaaS borders)
+    out property <color> bg: frosted ? #EEF2F870 : dark ? #18181B : #F2F2F5;
+    out property <color> side: glass-primary-bg;
+    out property <color> surf: frosted ? #FFFFFF85 : dark ? #202024 : #F9F9FB;
+    out property <color> surf2: frosted ? #FFFFFF52 : dark ? #27272C : #EAEAEF;
+    out property <color> elev: glass-pop-bg;
+    out property <color> card-hover: frosted ? #FFFFFFAD : dark ? #28282D : #FFFFFF;
     out property <color> card-sel: accent-soft;
-    out property <brush> card-fill: frosted ? @linear-gradient(160deg, #FFFFFFAD 0%, #FFFFFF6B 100%) : surf;
-    out property <brush> card-hover-fill: frosted ? @linear-gradient(160deg, #FFFFFFD6 0%, #FFFFFF94 100%) : card-hover;
-    out property <color> card-edge: frosted ? #FFFFFF7A : dark ? #ffffff12 : #0000000f;
-    out property <color> card-hover-edge: frosted ? #FFFFFFB8 : dark ? #ffffff21 : #0000001c;
+    out property <brush> card-fill: frosted ? @linear-gradient(165deg, #FFFFFF94 0%, #FFFFFF66 100%) : surf;
+    out property <brush> card-hover-fill: frosted ? @linear-gradient(165deg, #FFFFFFBA 0%, #FFFFFF8C 100%) : card-hover;
+    // Cards are borderless in Light/Dark; Frosted uses an ultra-faint edge catch.
+    out property <color> card-edge: frosted ? #FFFFFF3D : transparent;
+    out property <color> card-hover-edge: frosted ? #FFFFFF59 : dark ? #ffffff18 : #00000014;
+    // 1px top specular catch for grounded cards (replaces full grey box outlines).
+    out property <color> card-top-spec: frosted ? #FFFFFF85 : dark ? #FFFFFF0E : #FFFFFFB3;
 
-    out property <color> line: frosted ? #0F172A14 : dark ? #ffffff14 : #00000012;
-    out property <color> hover-soft: frosted ? #FFFFFF5C : dark ? #ffffff0f : #0000000b;
-    out property <color> hover2: frosted ? #FFFFFF8F : dark ? #ffffff1c : #00000014;
-    out property <color> field: frosted ? #FFFFFF6B : dark ? #ffffff12 : #0000000d;
-    out property <color> field-focus: frosted ? #FFFFFFB3 : dark ? #2E2E33 : #FFFFFF;
-    out property <color> segon: frosted ? #FFFFFFCC : dark ? #3E3E44 : #FFFFFF;
+    // ---- 4-Tier Liquid Glass Material Hierarchy (native Slint 1.19 backdrop-blur)
+    // 1. Primary Glass: sidebar, navigation surfaces, window header bars.
+    out property <color> glass-primary-bg: frosted ? #F4F7FC66 : dark ? #202025C7 : #EAEAEEC2;
+    out property <length> glass-primary-blur: 20px;
+    out property <color> glass-primary-spec: frosted ? #FFFFFF80 : dark ? #FFFFFF12 : #FFFFFF66;
+    out property <color> glass-primary-shadow: frosted ? #0A142614 : dark ? #0000002E : #00000008;
+
+    // 2. Floating Glass: floating toolbars, search pill, transfer panel, quick controls.
+    out property <color> glass-float-bg: frosted ? #FFFFFF6E : dark ? #26262CB0 : #F7F7FAA8;
+    out property <color> glass-float-focus: frosted ? #FFFFFFA8 : dark ? #2E2E35D9 : #FFFFFFD9;
+    out property <length> glass-float-blur: 26px;
+    out property <color> glass-float-spec: frosted ? #FFFFFFAD : dark ? #FFFFFF1F : #FFFFFF99;
+    out property <color> glass-float-rim: frosted ? #FFFFFF66 : dark ? #FFFFFF14 : #FFFFFF5C;
+    out property <color> glass-float-shadow: frosted ? #0B132421 : dark ? #0000004D : #00000014;
+
+    // 3. Popover Glass: context menus, dropdowns, tooltips, host info popover.
+    out property <color> glass-pop-bg: frosted ? #F7F9FDE0 : dark ? #28282FE0 : #FAFBFCE0;
+    out property <length> glass-pop-blur: 28px;
+    out property <color> glass-pop-spec: frosted ? #FFFFFFBA : dark ? #FFFFFF21 : #FFFFFFAD;
+    out property <color> glass-pop-rim: frosted ? #FFFFFF6B : dark ? #FFFFFF1A : #00000012;
+    out property <color> glass-pop-shadow: frosted ? #09112142 : dark ? #00000085 : #00000026;
+
+    // 4. Modal Glass: dialogs and floating sheets over dimmed scrim.
+    out property <color> glass-modal-bg: frosted ? #F8FAFFE3 : dark ? #26262CE8 : #FCFCFEE8;
+    out property <length> glass-modal-blur: 36px;
+    out property <color> glass-modal-spec: frosted ? #FFFFFFCC : dark ? #FFFFFF24 : #FFFFFFBF;
+    out property <color> glass-modal-rim: frosted ? #FFFFFF73 : dark ? #FFFFFF1C : #00000012;
+    out property <color> glass-modal-shadow: frosted ? #08102057 : dark ? #0000009E : #00000033;
+
+    out property <color> line: frosted ? #0F172A12 : dark ? #ffffff12 : #0000000F;
+    out property <color> hover-soft: frosted ? #FFFFFF52 : dark ? #ffffff0d : #00000009;
+    out property <color> hover2: frosted ? #FFFFFF80 : dark ? #ffffff1a : #00000012;
+    out property <color> field: frosted ? #FFFFFF61 : dark ? #ffffff10 : #0000000A;
+    out property <color> field-focus: frosted ? #FFFFFFB3 : dark ? #2C2C32 : #FFFFFF;
+    out property <color> segon: frosted ? #FFFFFFCC : dark ? #3B3B42 : #FFFFFF;
     out property <color> inp: field;
 
     // Neutral focus border (plain, no blue outline)
@@ -72,19 +104,29 @@ export global Theme {
     out property <color> amber-soft: dark ? #D9A85024 : #A8691A1a;
     out property <color> purple: dark ? #A78BFA : #8B5CF6;
     out property <color> cyan: dark ? #38BDF8 : #0284C7;
-    out property <color> scrim: dark ? #00000073 : #00000042;
+    out property <color> scrim: dark ? #0000007A : #00000047;
     out property <color> tog-off: frosted ? #0F172A2E : dark ? #ffffff33 : #00000029;
-    out property <color> wallbg: frosted ? #E6ECF578 : dark ? #18181B : #ECECF0;
-    out property <color> wallbar: frosted ? #FFFFFF5C : dark ? #222226 : #F2F2F5;
+    out property <color> wallbg: frosted ? #E6ECF578 : dark ? #161619 : #ECECF0;
+    out property <color> wallbar: glass-primary-bg;
     out property <color> emptyslot: frosted ? #FFFFFF33 : dark ? #ffffff0a : #0000000a;
 
-    // Card shadow and popover shadow
-    out property <color> shadow: frosted ? #0F172A12 : dark ? #00000040 : #0000000a;
-    out property <length> shadow-blur: frosted ? 12px : dark ? 4px : 4px;
-    out property <color> shadow-hover: frosted ? #0F172A1C : dark ? #0000005c : #00000010;
-    out property <length> shadow-hover-blur: frosted ? 20px : dark ? 14px : 12px;
-    out property <color> pop-shadow: frosted ? #0A122247 : dark ? #0000008c : #00000029;
-    out property <color> pop-edge: frosted ? #FFFFFF6B : dark ? #ffffff1c : #00000014;
+    // Dual-layer card elevation: wide ambient shadow + tight contact shadow.
+    out property <color> shadow-ambient: frosted ? #0D152614 : dark ? #00000038 : #0000000A;
+    out property <length> shadow-ambient-blur: frosted ? 16px : dark ? 16px : 14px;
+    out property <length> shadow-ambient-y: 4px;
+    out property <color> shadow-ambient-hover: frosted ? #0D152624 : dark ? #00000052 : #00000014;
+    out property <length> shadow-ambient-hover-blur: frosted ? 24px : dark ? 24px : 22px;
+    out property <length> shadow-ambient-hover-y: 7px;
+    out property <color> shadow-contact: frosted ? #0D152617 : dark ? #0000004D : #0000000D;
+    out property <length> shadow-contact-blur: 3px;
+    out property <length> shadow-contact-y: 1px;
+
+    out property <color> shadow: shadow-ambient;
+    out property <length> shadow-blur: shadow-ambient-blur;
+    out property <color> shadow-hover: shadow-ambient-hover;
+    out property <length> shadow-hover-blur: shadow-ambient-hover-blur;
+    out property <color> pop-shadow: glass-pop-shadow;
+    out property <color> pop-edge: glass-pop-rim;
     // Window buttons (min / max / close), drawn by the app on its frameless window.
     out property <color> close-hover: #C42B1C;
 

@@ -78,7 +78,8 @@ export component SessionWorkspace inherits Rectangle {
         // buttons sit in the top 32 px of the right corner, above the strip's own controls.
         Rectangle {
             height: 44px;
-            background: Theme.side;
+            background: Theme.glass-primary-bg;
+            backdrop-blur: Theme.glass-primary-blur;
 
             // Empty strip space moves the window (no system title bar).
             DragArea { }

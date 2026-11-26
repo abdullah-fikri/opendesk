@@ -256,7 +256,7 @@ component Pane inherits Card {
     }
 
     clip: true;
-    border-width: root.drop-hot ? 2px : 1px;
+    border-width: root.drop-hot ? 2px : Theme.frosted ? 0.5px : 0px;
     border-color: root.drop-hot ? Theme.accent : Theme.card-edge;
 
     keys := FocusScope {
@@ -476,10 +476,11 @@ component Pane inherits Card {
                 vertical-stretch: 1;
                 spacing: 0px;
 
-                // Finder Sidebar
+                // Finder Sidebar (Primary Glass)
                 Rectangle {
                     width: 140px;
-                    background: Theme.side;
+                    background: Theme.glass-primary-bg;
+                    backdrop-blur: Theme.glass-primary-blur;
                     Rectangle {
                         x: parent.width - 1px;
                         width: 1px;

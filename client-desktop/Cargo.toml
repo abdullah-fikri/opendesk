@@ -14,7 +14,7 @@ headless = []
 
 [dependencies]
 # unstable-winit-030: the frameless window moves and resizes itself through winit (src/ui/window_frame.rs).
-slint = { version = "1.18", default-features = false, features = ["backend-default", "renderer-femtovg", "compat-1-2", "unstable-winit-030"] }
+slint = { version = "1.19", default-features = false, features = ["backend-default", "renderer-femtovg", "compat-1-2", "unstable-winit-030"] }
 core-engine = { path = "../core-engine" }
 tungstenite = { version = "0.30.0", features = ["native-tls"] }
 url = "2.5"
@@ -56,7 +56,7 @@ windows = { version = "=0.62.2", features = [
 
 [target.'cfg(not(windows))'.dependencies]
 # Software rendering when OpenGL is missing (VMs without a GPU, VNC/xrdp sessions); Windows keeps femtovg only.
-slint = { version = "1.18", default-features = false, features = ["renderer-software"] }
+slint = { version = "1.19", default-features = false, features = ["renderer-software"] }
 # Single instance (flock), user ID and local time.
 libc = "0.2"
 # Voice through ALSA (PipeWire and PulseAudio provide the ALSA default device).
@@ -67,7 +67,7 @@ ksni = { version = "0.3.6", default-features = false, features = ["blocking", "a
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]
-slint-build = "1.18"
+slint-build = "1.19"
 
 # One codegen unit + fat LTO for a smaller, faster binary; no `panic = "abort"`: a panic must only end its thread.
 [profile.release]
