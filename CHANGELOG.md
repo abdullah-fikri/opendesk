@@ -5,6 +5,26 @@ truth is `VERSION`. The release workflow copies the section of the tagged versio
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-01
+
+### Highlights
+- Drag any remote session tab out into its own window to view multiple computers side by side, and drag it back into the tab bar anytime.
+- Refreshed desktop interface with layered glass surfaces, updated cards, and cleaner menus and popovers.
+- Choose Light, Dark, or Auto appearance along with one of six accent colors in Settings › Appearance.
+- Browse files faster with a sidebar of quick places and drives plus live search inside each folder.
+
+### Added
+- Desktop: detached session windows. Right-click a session tab or drag it off the tab strip to open it in its own resizable window; "Back to tabs", closing the window, or dragging it back onto the tab strip re-attaches it without interrupting the session.
+- Desktop: Settings › Appearance page with Light, Dark, and Auto previews and a six-color accent picker (`accent_color` in `config.json`).
+- Desktop: Finder-style sidebar shortcuts (favorites and drives) and live in-folder search on both panes of the file browser.
+
+### Changed
+- Desktop: refreshed Dashboard, File Browser, Settings, Monitor Wall, Transfer Panel, and popup menus with layered glass surfaces; removed the separate frosted appearance option.
+- Desktop: updated Slint UI toolkit dependency to 1.19.
+
+### Fixed
+- Desktop: fixed Rust clippy warnings on newer stable toolchains (`try_update` and Linux-only unused `mut` / dead constant).
+
 ## [1.6.0] - 2026-11-23
 
 ### Added
@@ -406,6 +426,7 @@ First public release.
 - Windows binaries are not code-signed yet (SmartScreen warns on first run); Linux packages are unsigned `.deb`
   files. Verify downloads against `SHA256SUMS.txt`.
 
+[1.7.0]: https://github.com/abdullah-fikri/opendesk/releases/tag/v1.7.0
 [1.6.0]: https://github.com/abdullah-fikri/opendesk/releases/tag/v1.6.0
 [1.5.0]: https://github.com/abdullah-fikri/opendesk/releases/tag/v1.5.0
 [1.4.1]: https://github.com/abdullah-fikri/opendesk/releases/tag/v1.4.1
