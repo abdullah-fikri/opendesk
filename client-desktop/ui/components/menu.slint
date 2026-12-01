@@ -66,15 +66,24 @@ export component MenuCaption inherits Text {
     letter-spacing: 0.3px;
 }
 
-// Popover frame: elevated surface with the soft popover shadow (same as `Pop`).
+// Popover Glass frame: readable translucent glass with real backdrop blur, specular top catch, and depth shadow.
 export component PopoverFrame inherits Rectangle {
-    background: Theme.elev;
+    background: Theme.glass-pop-bg;
+    backdrop-blur: Theme.glass-pop-blur;
     border-radius: 12px;
-    border-width: 1px;
-    border-color: Theme.pop-edge;
-    drop-shadow-blur: 28px;
-    drop-shadow-color: Theme.pop-shadow;
-    drop-shadow-offset-y: 10px;
+    border-width: 0.5px;
+    border-color: Theme.glass-pop-rim;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: Theme.glass-pop-shadow;
+    drop-shadow-offset-y: 12px;
+
+    Rectangle {
+        x: 12px;
+        y: 0.5px;
+        width: max(0px, parent.width - 24px);
+        height: 1px;
+        background: Theme.glass-pop-spec;
+    }
 
     VerticalLayout {
         padding: 10px;
@@ -83,38 +92,50 @@ export component PopoverFrame inherits Rectangle {
     }
 }
 
-// iOS-style glass popover (context menus): translucent rounded panel, plain text rows, hairline separators.
+// macOS-style Popover Glass context menu: backdrop-blurred panel, specular top highlight, hairline separators.
 export component GlassMenu inherits Rectangle {
-    background: Theme.dark ? #2c2c2ef0 : #f7f7f8f2;
-    border-radius: 14px;
+    background: Theme.glass-pop-bg;
+    backdrop-blur: Theme.glass-pop-blur;
+    border-radius: 12px;
     border-width: 0.5px;
-    border-color: Theme.dark ? #ffffff26 : #0000001a;
-    drop-shadow-blur: 30px;
-    drop-shadow-color: #00000059;
-    drop-shadow-offset-y: 10px;
+    border-color: Theme.glass-pop-rim;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: Theme.glass-pop-shadow;
+    drop-shadow-offset-y: 12px;
     clip: true;
 
+    Rectangle {
+        x: 12px;
+        y: 0.5px;
+        width: max(0px, parent.width - 24px);
+        height: 1px;
+        background: Theme.glass-pop-spec;
+    }
+
     VerticalLayout {
-        padding-top: 6px;
-        padding-bottom: 6px;
+        padding-top: 5px;
+        padding-bottom: 5px;
         @children
     }
 }
 
-// One action of a glass popover; `danger` paints it red.
+// One action of a glass popover; `danger` paints it red, hover uses accent (or danger) pill with white text.
 export component GlassItem inherits Rectangle {
     in property <string> label;
     in property <bool> danger: false;
     in property <bool> enabled: true;
     callback clicked();
 
-    height: 34px;
+    property <bool> hot: ta.has-hover && root.enabled;
+
+    height: 31px;
     opacity: root.enabled ? 1.0 : 0.4;
     Rectangle {
-        x: 6px;
-        width: parent.width - 12px;
-        border-radius: 8px;
-        background: ta.has-hover && root.enabled ? (Theme.dark ? #ffffff1a : #0000000f) : transparent;
+        x: 5px;
+        width: parent.width - 10px;
+        border-radius: 7px;
+        background: root.hot ? (root.danger ? Theme.danger : Theme.accent) : transparent;
+        animate background { duration: 120ms; }
     }
     ta := TouchArea {
         mouse-cursor: root.enabled ? pointer : default;
@@ -125,11 +146,11 @@ export component GlassItem inherits Rectangle {
         }
     }
     Text {
-        x: 20px;
-        width: parent.width - 40px;
+        x: 15px;
+        width: parent.width - 30px;
         text: root.label;
-        color: root.danger ? Theme.accent-tx : Theme.text;
-        font-size: 13.5px;
+        color: root.hot ? #ffffff : root.danger ? Theme.danger : Theme.text;
+        font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -139,9 +160,9 @@ export component GlassItem inherits Rectangle {
 export component GlassSep inherits Rectangle {
     height: 9px;
     Rectangle {
-        x: 20px;
-        width: parent.width - 40px;
-        height: 0.5px;
-        background: Theme.dark ? #ffffff26 : #00000026;
+        x: 12px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Theme.line;
     }
 }

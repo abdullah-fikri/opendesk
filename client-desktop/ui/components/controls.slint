@@ -3,18 +3,26 @@
 import { Theme } from "../theme.slint";
 import { Glyph } from "glyph.slint";
 
-// Tooltip body in the redesign's style: `Tooltip { TipBox { text: "…"; } }`.
+// Tooltip body in Popover Glass style: `Tooltip { TipBox { text: "…"; } }`.
 export component TipBox inherits Rectangle {
     in property <string> text;
     width: tip-txt.preferred-width + 18px;
     height: 24px;
     border-radius: 7px;
-    background: Theme.elev;
-    border-width: 1px;
-    border-color: Theme.pop-edge;
-    drop-shadow-blur: 8px;
-    drop-shadow-offset-y: 2px;
-    drop-shadow-color: Theme.shadow;
+    background: Theme.glass-pop-bg;
+    backdrop-blur: Theme.glass-pop-blur;
+    border-width: 0.5px;
+    border-color: Theme.glass-pop-rim;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Theme.glass-pop-shadow;
+    Rectangle {
+        x: 6px;
+        y: 0.5px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.glass-pop-spec;
+    }
     tip-txt := Text {
         text: root.text;
         color: Theme.text;
@@ -41,23 +49,24 @@ export component Btn inherits Rectangle {
     callback clicked();
 
     property <bool> hot: ta.has-hover && root.enabled;
-    property <color> fg: root.kind == "acc" ? #ffffff
-        : root.kind == "tint" ? (root.hot ? #ffffff : Theme.accent-tx)
+    property <color> fg: root.kind == "acc" || root.kind == "danger" ? #ffffff
+        : root.kind == "tint" ? (root.hot ? #ffffff : Theme.accent)
         : root.kind == "ghost" ? (root.hot ? Theme.text : Theme.text-2)
-        : root.kind == "link" ? Theme.blue
+        : root.kind == "link" ? Theme.accent
         : Theme.text;
 
     height: root.large ? 34px : 28px;
     min-width: root.label == "" ? root.height : row.preferred-width;
     horizontal-stretch: 0;
-    border-radius: root.large ? 9px : 7px;
+    border-radius: root.large ? 8px : 7px;
     opacity: root.enabled ? 1.0 : 0.4;
     background: root.kind == "acc" ? (root.hot ? Theme.accent-hover : Theme.accent)
+        : root.kind == "danger" ? (root.hot ? Theme.danger.darker(0.1) : Theme.danger)
         : root.kind == "tint" ? (root.hot ? Theme.accent : Theme.accent-soft)
         : root.kind == "ghost" ? (root.on ? Theme.hover2 : root.hot ? Theme.hover-soft : transparent)
         : root.kind == "link" ? (root.hot ? Theme.blue-soft : transparent)
         : (root.on || root.hot) ? Theme.hover2 : Theme.field;
-    animate background { duration: 120ms; }
+    animate background { duration: 170ms; }
 
     ta := TouchArea {
         mouse-cursor: root.enabled ? pointer : default;
@@ -189,15 +198,20 @@ export component Switch inherits Rectangle {
     }
 }
 
-// White (dark: grey) rounded group with the soft card shadow.
+// Grounded surface container (no grey box border; ambient shadow + subtle top edge light catch).
 export component Card inherits Rectangle {
-    background: Theme.surf;
+    background: Theme.card-fill;
     border-radius: Theme.radius-lg;
-    drop-shadow-blur: Theme.shadow-blur;
-    drop-shadow-offset-y: 3px;
-    drop-shadow-color: Theme.shadow;
-    border-width: Theme.dark ? 0.5px : 0px;
-    border-color: Theme.card-edge;
+    drop-shadow-blur: Theme.shadow-ambient-blur;
+    drop-shadow-offset-y: Theme.shadow-ambient-y;
+    drop-shadow-color: Theme.shadow-ambient;
+    Rectangle {
+        x: Theme.radius-lg;
+        y: 0px;
+        width: max(0px, parent.width - Theme.radius-lg * 2);
+        height: 1px;
+        background: Theme.card-top-spec;
+    }
 }
 
 // Small grey heading above a group of sidebar entries.
@@ -219,15 +233,23 @@ export component RowLine inherits Rectangle {
     }
 }
 
-// Popover surface (menus, sheets, toasts).
+// Modal Glass surface (dialogs and sheets over dimmed scrim): strong backdrop blur, specular top highlight, deep shadow.
 export component Pop inherits Rectangle {
-    background: Theme.elev;
+    background: Theme.glass-modal-bg;
+    backdrop-blur: Theme.glass-modal-blur;
     border-radius: 14px;
-    drop-shadow-blur: 40px;
-    drop-shadow-offset-y: 14px;
-    drop-shadow-color: Theme.pop-shadow;
-    border-width: 1px;
-    border-color: Theme.pop-edge;
+    drop-shadow-blur: 48px;
+    drop-shadow-offset-y: 18px;
+    drop-shadow-color: Theme.glass-modal-shadow;
+    border-width: 0.5px;
+    border-color: Theme.glass-modal-rim;
+    Rectangle {
+        x: 14px;
+        y: 0.5px;
+        width: max(0px, parent.width - 28px);
+        height: 1px;
+        background: Theme.glass-modal-spec;
+    }
 }
 
 // Appearance control: System / Light / Dark (`compact`: one segment that steps through them). Sets

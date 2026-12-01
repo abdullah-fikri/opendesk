@@ -52,6 +52,9 @@ pub struct Settings {
     /// [`Settings::appearance`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dark_mode: Option<bool>,
+    /// Accent color index (0 = Blue, 1 = Red, 2 = Purple, 3 = Green, 4 = Orange, 5 = Graphite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<i32>,
     /// The version whose "What's new" the user has seen (`domain::whats_new`). Empty: an install from before
     /// 1.3.0 or a new one; then nothing is shown and the running version is stored.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -108,6 +111,7 @@ impl Settings {
             mic_on_at_start: None,
             pointer_lock: None,
             dark_mode: None,
+            accent_color: None,
             last_seen_version: String::new(),
             show_whats_new: true,
         }
@@ -132,6 +136,11 @@ impl Settings {
             Some(false) => 1,
             Some(true) => 2,
         }
+    }
+
+    /// Accent color (`Theme.accent-index` in the UI): 0..=5, defaults to 0 (Blue).
+    pub fn accent(&self) -> i32 {
+        self.accent_color.unwrap_or(0).clamp(0, 5)
     }
 
     /// The viewer performance preset; a config from before presets maps its `max_fps` choice.

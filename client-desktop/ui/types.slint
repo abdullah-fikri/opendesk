@@ -67,6 +67,13 @@ export struct FileRow {
     archive-stem: string,   // "photos" for photos.zip / .tar / .tar.gz / .tgz; "" when not an archive
 }
 
+// One sidebar shortcut (Favorite or Drive) in the Finder-style file browser.
+export struct PlaceItem {
+    name: string,
+    path: string,
+    is-drive: bool,
+}
+
 export struct TransferItem {
     id: string,             // unique per transfer and direction; argument of dismiss_transfer
     name: string,           // file name, or the path inside a sent folder

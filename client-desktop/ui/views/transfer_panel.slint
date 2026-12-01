@@ -4,20 +4,33 @@
 import { Theme, Icons } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { TransferItem } from "../types.slint";
+import { ActionRow, GlassPanel } from "../components/community.slint";
 
 export component TransferPanel inherits Rectangle {
     in property <[TransferItem]> items;
     // Removes a finished or failed row (transfer id).
     callback dismiss(string);
+    // Stops the sends in progress.
+    callback cancel();
 
     width: 300px;
     height: col.preferred-height;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: Theme.pop-shadow;
-    drop-shadow-offset-y: 4px;
+    border-radius: 12px;
+    background: Theme.glass-float-bg;
+    backdrop-blur: Theme.glass-float-blur;
+    border-width: 0.5px;
+    border-color: Theme.glass-float-rim;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.glass-float-shadow;
+    drop-shadow-offset-y: 8px;
+
+    Rectangle {
+        x: 12px;
+        y: 0.5px;
+        width: max(0px, parent.width - 24px);
+        height: 1px;
+        background: Theme.glass-float-spec;
+    }
 
     col := VerticalLayout {
         padding: 10px;
@@ -30,7 +43,34 @@ export component TransferPanel inherits Rectangle {
             font-weight: 600;
         }
 
-        for t in root.items: VerticalLayout {
+        for t in root.items: Rectangle {
+            property <length> menu_x;
+            property <length> menu_y;
+            height: row.preferred-height;
+            // Right click on a send in progress: stop sending (all sends stop together).
+            row-ta := TouchArea {
+                pointer-event(e) => {
+                    if (t.state == 0 && t.outgoing && e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                        menu_x = self.mouse-x;
+                        menu_y = self.mouse-y;
+                        menu.show();
+                    }
+                }
+            }
+            menu := PopupWindow {
+                x: menu_x;
+                y: menu_y;
+                GlassPanel {
+                    width: 190px;
+                    ActionRow {
+                        label: "Cancel sending";
+                        icon: "close";
+                        danger: true;
+                        clicked => { root.cancel(); }
+                    }
+                }
+            }
+            row := VerticalLayout {
             spacing: 4px;
 
             HorizontalLayout {
@@ -82,11 +122,12 @@ export component TransferPanel inherits Rectangle {
             }
 
             Text {
-                text: t.detail;
+                text: t.state == 0 && t.outgoing ? t.detail + " · right-click to cancel" : t.detail;
                 color: t.state == 2 ? Theme.accent-tx : Theme.text-3;
                 font-size: 10px;
                 overflow: elide;
             }
+        }
         }
     }
 }

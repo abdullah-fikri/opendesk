@@ -1,0 +1,202 @@
+// A viewer session in a window of its own (dragged out of the tab strip). Same toolbar and screen as a tab;
+// the window draws its own bar like the main window (no system frame): it moves, resizes, maximizes and goes
+// full screen through the same WindowFrame callbacks.
+// Rust (src/ui/detached.rs) owns the session row and writes it to `s`.
+
+import { SessionView } from "types.slint";
+import { Theme } from "theme.slint";
+import { Btn } from "components/controls.slint";
+import { SessionToolbar } from "views/workspace/session_toolbar.slint";
+import { SessionTile } from "views/workspace/session_tile.slint";
+import { WindowFrame, WindowControls, DragArea, ResizeEdges } from "components/window_frame.slint";
+
+export component ViewerWindow inherits Window {
+    in property <SessionView> s;
+    in property <bool> system_keys_menu: false;
+    in-out property <bool> show_stats: false;
+    in-out property <bool> toolbar_hidden: false;
+
+    title: "OpenDesk - " + s.title;
+    no-frame: true;
+    changed width => { WindowFrame.state-changed(); }
+    changed height => { WindowFrame.state-changed(); }
+    icon: @image-url("icon.png");
+    min-width: 640px;
+    min-height: 420px;
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    background: Theme.canvas;
+    default-font-size: 13px;
+    default-font-family: "Inter";
+
+    callback attach();
+    callback close_session(string);
+    callback set_stats_overlay(bool);
+    callback session_activate(string);
+    callback session_mouse_move(string, int, int);
+    callback session_mouse_down(string, int, int, int);
+    callback session_mouse_up(string, int, int, int);
+    callback session_mouse_wheel(string, int, int, int, int);
+    callback session_key_event(string, string, bool, bool, bool, bool, bool);
+    callback session_release_keys(string);
+    callback session_viewport_resized(string, int, int);
+    callback session_frame_rect(string, int, int, int, int);
+    callback select_monitor(string, int);
+    callback session_send_files(string);
+    callback session_toggle_mic(string);
+    callback session_set_host_mic(string, bool);
+    callback session_toggle_host_sound(string);
+    callback session_set_privacy(string, int);
+    callback session_toggle_block_input(string);
+    callback session_set_resolution(string, int);
+    callback session_set_audio_quality(string, int);
+    callback session_shortcut(string, string);
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        // Title bar: connection dot and device name (drag to move), then the window buttons.
+        if !root.full-screen: Rectangle {
+            height: 32px;
+            background: Theme.bg;
+            DragArea {}
+            HorizontalLayout {
+                padding-left: 12px;
+                spacing: 8px;
+                Rectangle {
+                    width: 7px;
+                    height: 7px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 3.5px;
+                    background: Theme.session-dot(root.s.connecting, root.s.path);
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.s.title;
+                    color: Theme.text-2;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                WindowControls {}
+            }
+        }
+
+        if !root.toolbar_hidden && !root.full-screen: Rectangle {
+            height: 44px;
+            background: Theme.bg;
+            HorizontalLayout {
+                // Narrow window: the toolbar scrolls sideways instead of running over the buttons beside it.
+                Flickable {
+                    horizontal-stretch: 1;
+                    viewport-width: max(self.width, tb.min-width);
+                    viewport-height: self.height;
+                    tb := SessionToolbar {
+                    width: max(parent.width, self.min-width);
+                    height: parent.height;
+                    s: root.s;
+                    system_keys_menu: root.system_keys_menu;
+                    shortcut(id, sc) => { root.session_shortcut(id, sc); }
+                    select_monitor(id, idx) => { root.select_monitor(id, idx); }
+                    send_files(id) => { root.session_send_files(id); }
+                    toggle_mic(id) => { root.session_toggle_mic(id); }
+                    set_host_mic(id, on) => { root.session_set_host_mic(id, on); }
+                    toggle_host_sound(id) => { root.session_toggle_host_sound(id); }
+                    set_privacy(id, m) => { root.session_set_privacy(id, m); }
+                    toggle_block_input(id) => { root.session_toggle_block_input(id); }
+                    set_resolution(id, m) => { root.session_set_resolution(id, m); }
+                    set_audio_quality(id, q) => { root.session_set_audio_quality(id, q); }
+                    stats_on: root.show_stats;
+                    toggle_stats => {
+                        root.show_stats = !root.show_stats;
+                        root.set_stats_overlay(root.show_stats);
+                    }
+                    disconnect(id) => { root.close_session(id); }
+                    }
+                }
+                Rectangle {
+                    width: attach-row.preferred-width + 12px;
+                    attach-row := HorizontalLayout {
+                        spacing: 4px;
+                        padding-right: 8px;
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            kind: "ghost";
+                            icon: "chevron-up";
+                            icon-size: 12px;
+                            tip: "Hide toolbar (more screen space)";
+                            clicked => { root.toolbar_hidden = true; }
+                        }
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            kind: "ghost";
+                            icon: "fullscreen";
+                            icon-size: 13px;
+                            tip: "Full screen";
+                            clicked => { root.full-screen = true; }
+                        }
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            kind: "ghost";
+                            icon: "chevron-left";
+                            icon-size: 12px;
+                            tip: "Back to tabs (or drag the window onto the tab strip)";
+                            clicked => { root.attach(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            SessionTile {
+                s: root.s;
+                focused: true;
+                show_header: false;
+                show_stats: root.show_stats;
+                activate(id) => { root.session_activate(id); }
+                mouse_move(id, x, y) => { root.session_mouse_move(id, x, y); }
+                mouse_down(id, x, y, b) => { root.session_mouse_down(id, x, y, b); }
+                mouse_up(id, x, y, b) => { root.session_mouse_up(id, x, y, b); }
+                mouse_wheel(id, x, y, dx, d) => { root.session_mouse_wheel(id, x, y, dx, d); }
+                key_event(id, t, p, r, c, a, sh) => { root.session_key_event(id, t, p, r, c, a, sh); }
+                release_keys(id) => { root.session_release_keys(id); }
+                viewport_resized(id, w, h) => { root.session_viewport_resized(id, w, h); }
+                frame_rect(id, x, y, w, h) => { root.session_frame_rect(id, x, y, w, h); }
+            }
+
+            // Toolbar hidden or full screen: a small corner button brings the controls back.
+            if root.toolbar_hidden || root.full-screen: Rectangle {
+                x: parent.width - self.width - 10px;
+                y: 8px;
+                width: 36px;
+                height: 30px;
+                border-radius: 8px;
+                background: #141416b0;
+                opacity: corner-ta.has-hover ? 1.0 : 0.35;
+                corner-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.toolbar_hidden = false;
+                        root.full-screen = false;
+                    }
+                }
+                Text {
+                    text: "▾";
+                    color: #ffffff;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if !root.full-screen && !WindowFrame.maximized: ResizeEdges {
+        width: root.width;
+        height: root.height;
+    }
+}

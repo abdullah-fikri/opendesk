@@ -14,7 +14,7 @@ import { Btn, Card, Pop } from "../components/controls.slint";
 import { ScrollArea } from "../components/scroll_area.slint";
 import { Glyph } from "../components/glyph.slint";
 import { GlassMenu, GlassItem, GlassSep } from "../components/menu.slint";
-import { FileRow } from "../types.slint";
+import { FileRow, PlaceItem } from "../types.slint";
 
 // One file or folder: icon, name, size and date. Reports clicks (0 plain, 1 Ctrl/Cmd, 2 Shift), double clicks,
 // drags and right clicks; the drag and menu positions are window coordinates.
@@ -33,9 +33,10 @@ component Row inherits Rectangle {
     property <length> press-x;
     property <length> press-y;
 
-    height: 36px;
-    border-radius: 7px;
-    background: root.item.selected ? (Theme.dark ? #5B9BF04d : #2F7BF02e) : ta.has-hover ? Theme.hover-soft : transparent;
+    height: 34px;
+    border-radius: 6px;
+    background: root.item.selected ? Theme.card-sel : ta.has-hover ? Theme.hover-soft : transparent;
+    animate background { duration: 150ms; }
 
     ta := TouchArea {
         mouse-cursor: root.dragging ? MouseCursor.copy : MouseCursor.default;
@@ -155,11 +156,53 @@ component Header inherits Rectangle {
     }
 }
 
+// One Finder sidebar shortcut (Favorite or Drive).
+component SidePlace inherits Rectangle {
+    in property <string> label;
+    in property <string> icon: "folder";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 6px;
+    background: root.active ? Theme.card-sel : ta.has-hover ? Theme.hover-soft : transparent;
+    animate background { duration: 150ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 7px;
+        Glyph {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 13px;
+            tint: root.active ? Theme.accent : Theme.text-2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: root.active ? Theme.accent : Theme.text;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 component Pane inherits Card {
     in property <string> title;
     in property <string> icon;
     in property <string> path;
     in property <[FileRow]> rows;
+    in property <[PlaceItem]> places;
+    in-out property <string> search;
+    in property <string> transfer-label;
+    in property <bool> transfer-enabled: false;
     // "Loading…", an error, or "".
     in property <string> note;
     // "24 items" / "3 of 24 selected · 4.2 MB".
@@ -181,6 +224,8 @@ component Pane inherits Card {
     callback up();
     callback back();
     callback go(string);
+    callback search-edited(string);
+    callback transfer();
     callback select(int, int);
     callback open(int);
     callback mkdir(string);
@@ -206,13 +251,13 @@ component Pane inherits Card {
 
     changed cursor => {
         if (root.cursor >= 0) {
-            list.reveal(root.cursor * 36px, 36px);
+            list.reveal(root.cursor * 34px, 34px);
         }
     }
 
     clip: true;
-    border-width: root.drop-hot ? 2px : keys.has-focus ? 1px : (Theme.dark ? 0.5px : 0px);
-    border-color: root.drop-hot ? Theme.blue : keys.has-focus ? Theme.ring : Theme.card-edge;
+    border-width: root.drop-hot ? 2px : 0px;
+    border-color: root.drop-hot ? Theme.accent : Theme.card-edge;
 
     keys := FocusScope {
         key-pressed(e) => {
@@ -233,7 +278,10 @@ component Pane inherits Card {
             } else if (e.text == Key.Return) {
                 root.action("open");
             } else if (e.text == Key.Escape) {
-                if (root.selected > 0) {
+                if (root.search != "") {
+                    root.search = "";
+                    root.search-edited("");
+                } else if (root.selected > 0) {
                     root.action("clear");
                 } else {
                     root.escape();
@@ -257,263 +305,437 @@ component Pane inherits Card {
         }
 
         VerticalLayout {
-            padding: 12px;
-            padding-bottom: 8px;
-            spacing: 8px;
+            padding: 0px;
+            spacing: 0px;
 
-            // Where: back, up, the side's name, and the folder as a typed path
-            HorizontalLayout {
-                spacing: 4px;
-                height: 32px;
-                Btn {
-                    y: (parent.height - self.height) / 2;
-                    kind: "ghost";
-                    icon: "chevron-left";
-                    icon-size: 14px;
-                    tip: "Back";
-                    enabled: root.can-back && root.enabled;
-                    clicked => { root.back(); }
-                }
-                Btn {
-                    y: (parent.height - self.height) / 2;
-                    kind: "ghost";
-                    icon: "chevron-up";
-                    icon-size: 14px;
-                    tip: "Enclosing folder";
-                    enabled: root.can-up && root.enabled;
-                    clicked => { root.up(); }
-                }
-                Rectangle { width: 4px; }
-                Glyph {
-                    y: (parent.height - self.height) / 2;
-                    name: root.icon;
-                    size: 15px;
-                    tint: Theme.text-2;
-                }
-                Rectangle { width: 4px; }
-                Text {
-                    text: root.title;
-                    color: Theme.text;
-                    font-size: 13px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                    max-width: 200px;
-                    overflow: elide;
-                }
-                Rectangle { width: 6px; }
+            // 1. Finder Pane Header (Local / Remote title + accent transfer CTA)
+            Rectangle {
+                height: 44px;
+                background: Theme.side;
                 Rectangle {
-                    horizontal-stretch: 1;
-                    border-radius: 9px;
-                    background: Theme.field;
-                    border-width: path-input.has-focus ? 2px : 0px;
-                    border-color: Theme.ring;
-                    if path-input.text == "": Text {
-                        x: 12px;
-                        width: parent.width - 24px;
-                        height: parent.height;
-                        text: "Drives";
-                        color: Theme.text-3;
-                        font-size: 12px;
-                        vertical-alignment: center;
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Glyph {
+                        y: (parent.height - self.height) / 2;
+                        name: root.icon;
+                        size: 15px;
+                        tint: Theme.text-2;
                     }
-                    path-input := TextInput {
-                        x: 12px;
-                        width: parent.width - 24px;
-                        height: parent.height;
-                        text: root.path;
-                        enabled: root.enabled;
-                        color: Theme.text-2;
-                        font-size: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.title;
+                        color: Theme.text;
+                        font-size: 12.5px;
+                        font-weight: 600;
                         vertical-alignment: center;
-                        single-line: true;
-                        accepted => {
-                            root.go(self.text);
-                            keys.focus();
+                        overflow: elide;
+                    }
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        kind: "acc";
+                        label: root.transfer-label;
+                        enabled: root.transfer-enabled;
+                        clicked => { root.transfer(); }
+                    }
+                }
+            }
+
+            // 2. Finder Toolbar (Back, Up, Path, Live Search)
+            Rectangle {
+                height: 40px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 10px;
+                    spacing: 6px;
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        kind: "ghost";
+                        icon: "chevron-left";
+                        icon-size: 13px;
+                        tip: "Back";
+                        enabled: root.can-back && root.enabled;
+                        clicked => { root.back(); }
+                    }
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        kind: "ghost";
+                        icon: "chevron-up";
+                        icon-size: 13px;
+                        tip: "Enclosing folder";
+                        enabled: root.can-up && root.enabled;
+                        clicked => { root.up(); }
+                    }
+                    // Path input (plain focus border, no blue ring)
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        horizontal-stretch: 1;
+                        border-radius: 7px;
+                        background: path-input.has-focus ? Theme.field-focus : Theme.field;
+                        border-width: 1px;
+                        border-color: path-input.has-focus ? Theme.card-hover-edge : Theme.card-edge;
+                        if path-input.text == "": Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: parent.height;
+                            text: "Drives & Favorites";
+                            color: Theme.text-3;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        path-input := TextInput {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: parent.height;
+                            text: root.path;
+                            enabled: root.enabled;
+                            color: Theme.text-2;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accepted => {
+                                root.go(self.text);
+                                keys.focus();
+                            }
+                        }
+                    }
+                    // Live Search input (filter current folder without typing path)
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 148px;
+                        height: 26px;
+                        border-radius: 7px;
+                        background: search-in.has-focus ? Theme.field-focus : Theme.field;
+                        border-width: 1px;
+                        border-color: search-in.has-focus ? Theme.card-hover-edge : Theme.card-edge;
+                        Glyph {
+                            x: 8px;
+                            name: "search";
+                            size: 12px;
+                            tint: Theme.text-3;
+                        }
+                        if root.search == "": Text {
+                            x: 26px;
+                            width: parent.width - 34px;
+                            height: parent.height;
+                            text: "Search…";
+                            color: Theme.text-3;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        search-in := TextInput {
+                            x: 26px;
+                            width: parent.width - (root.search != "" ? 46px : 32px);
+                            height: parent.height;
+                            text <=> root.search;
+                            enabled: root.enabled;
+                            color: Theme.text;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            edited => { root.search-edited(self.text); }
+                        }
+                        if root.search != "": Rectangle {
+                            x: parent.width - 22px;
+                            y: 3px;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 5px;
+                            background: clr-ta.has-hover ? Theme.hover2 : transparent;
+                            clr-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.search = "";
+                                    root.search-edited("");
+                                }
+                            }
+                            Glyph { name: "close"; size: 9px; tint: Theme.text-2; }
                         }
                     }
                 }
             }
 
-            // New folder or rename, from the context menu or F2
-            if root.naming != "": HorizontalLayout {
-                spacing: 6px;
-                height: 32px;
+            // 3. Finder Body: Left Favorites/Locations Sidebar + Right File List
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 0px;
+
+                // Finder Sidebar (Primary Glass)
                 Rectangle {
-                    horizontal-stretch: 1;
-                    border-radius: 9px;
-                    background: Theme.field;
-                    border-width: 2px;
-                    border-color: Theme.ring;
-                    if name-input.text == "": Text {
-                        x: 12px;
-                        width: parent.width - 24px;
-                        height: parent.height;
-                        text: root.naming == "rename" ? "New name" : "Folder name";
-                        color: Theme.text-3;
-                        font-size: 12px;
-                        vertical-alignment: center;
+                    width: 140px;
+                    background: Theme.glass-primary-bg;
+                    backdrop-blur: Theme.glass-primary-blur;
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        background: Theme.line;
                     }
-                    name-input := TextInput {
-                        x: 12px;
-                        width: parent.width - 24px;
+                    ScrollArea {
+                        width: parent.width;
                         height: parent.height;
-                        color: Theme.text;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                        single-line: true;
-                        init => {
-                            if (root.naming == "rename") {
-                                self.text = root.single-name;
-                                self.select-all();
+                        spacing: 0px;
+                        VerticalLayout {
+                            padding: 7px;
+                            spacing: 2px;
+
+                            Text {
+                                text: "FAVORITES";
+                                color: Theme.text-3;
+                                font-size: 10px;
+                                font-weight: 600;
+                                letter-spacing: 0.4px;
+                                height: 22px;
+                                vertical-alignment: center;
+                                x: 7px;
                             }
-                            self.focus();
+                            for p in root.places: Rectangle {
+                                visible: !p.is-drive;
+                                height: !p.is-drive ? 28px : 0px;
+                                SidePlace {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    label: p.name;
+                                    icon: "folder";
+                                    active: root.path == p.path;
+                                    clicked => {
+                                        if (root.enabled) {
+                                            root.go(p.path);
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 6px; }
+                            Text {
+                                text: "LOCATIONS";
+                                color: Theme.text-3;
+                                font-size: 10px;
+                                font-weight: 600;
+                                letter-spacing: 0.4px;
+                                height: 22px;
+                                vertical-alignment: center;
+                                x: 7px;
+                            }
+                            SidePlace {
+                                label: "All Drives";
+                                icon: "desktop";
+                                active: root.path == "";
+                                clicked => {
+                                    if (root.enabled) {
+                                        root.go("");
+                                    }
+                                }
+                            }
+                            for p in root.places: Rectangle {
+                                visible: p.is-drive;
+                                height: p.is-drive ? 28px : 0px;
+                                SidePlace {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    label: p.name;
+                                    icon: "desktop";
+                                    active: root.path == p.path;
+                                    clicked => {
+                                        if (root.enabled) {
+                                            root.go(p.path);
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        accepted => { commit.clicked(); }
-                        key-pressed(e) => {
-                            if (e.text == Key.Escape) {
+                    }
+                }
+
+                // Right File List
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    padding: 8px;
+                    padding-bottom: 0px;
+                    spacing: 6px;
+
+                    // New folder or rename, from the context menu or F2
+                    if root.naming != "": HorizontalLayout {
+                        spacing: 6px;
+                        height: 30px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 7px;
+                            background: Theme.field-focus;
+                            border-width: 1px;
+                            border-color: Theme.card-hover-edge;
+                            if name-input.text == "": Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: root.naming == "rename" ? "New name" : "Folder name";
+                                color: Theme.text-3;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            name-input := TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                color: Theme.text;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                single-line: true;
+                                init => {
+                                    if (root.naming == "rename") {
+                                        self.text = root.single-name;
+                                        self.select-all();
+                                    }
+                                    self.focus();
+                                }
+                                accepted => { commit.clicked(); }
+                                key-pressed(e) => {
+                                    if (e.text == Key.Escape) {
+                                        root.naming = "";
+                                        keys.focus();
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                            }
+                        }
+                        commit := Btn {
+                            label: root.naming == "rename" ? "Rename" : "Create";
+                            kind: "acc";
+                            enabled: name-input.text != "";
+                            clicked => {
+                                if (name-input.text != "") {
+                                    if (root.naming == "rename") {
+                                        root.rename(name-input.text);
+                                    } else {
+                                        root.mkdir(name-input.text);
+                                    }
+                                }
                                 root.naming = "";
                                 keys.focus();
-                                return accept;
-                            }
-                            reject
-                        }
-                    }
-                }
-                commit := Btn {
-                    label: root.naming == "rename" ? "Rename" : "Create";
-                    kind: "acc";
-                    enabled: name-input.text != "";
-                    clicked => {
-                        if (name-input.text != "") {
-                            if (root.naming == "rename") {
-                                root.rename(name-input.text);
-                            } else {
-                                root.mkdir(name-input.text);
                             }
                         }
-                        root.naming = "";
-                        keys.focus();
-                    }
-                }
-                Btn {
-                    label: "Cancel";
-                    kind: "ghost";
-                    clicked => {
-                        root.naming = "";
-                        keys.focus();
-                    }
-                }
-            }
-
-            // Column headers (click to sort); aligned with the row columns
-            HorizontalLayout {
-                height: 22px;
-                padding-left: 41px;
-                padding-right: 22px;
-                spacing: 12px;
-                Header {
-                    horizontal-stretch: 1;
-                    label: "Name";
-                    active: root.sort-key == 0;
-                    descending: root.sort-desc;
-                    clicked => { root.sort(0); }
-                }
-                Header {
-                    width: 74px;
-                    right: true;
-                    label: "Size";
-                    active: root.sort-key == 1;
-                    descending: root.sort-desc;
-                    clicked => { root.sort(1); }
-                }
-                Header {
-                    width: 104px;
-                    right: true;
-                    label: "Modified";
-                    active: root.sort-key == 2;
-                    descending: root.sort-desc;
-                    clicked => { root.sort(2); }
-                }
-            }
-
-            Rectangle {
-                vertical-stretch: 1;
-                // Empty space: a left click clears the selection, a right click opens the menu without a row.
-                TouchArea {
-                    pointer-event(e) => {
-                        if (e.kind == PointerEventKind.down) {
-                            keys.focus();
-                            if (e.button == PointerEventButton.right) {
-                                root.menu(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                            } else if (e.button == PointerEventButton.left && !e.modifiers.control && !e.modifiers.meta) {
-                                root.action("clear");
+                        Btn {
+                            label: "Cancel";
+                            kind: "ghost";
+                            clicked => {
+                                root.naming = "";
+                                keys.focus();
                             }
                         }
                     }
-                }
-                list := ScrollArea {
-                    spacing: 0px;
-                    for row[i] in root.rows: Row {
-                        item: row;
-                        last: i == root.rows.length - 1;
-                        pressed => { keys.focus(); }
-                        select(mode) => { root.select(i, mode); }
-                        open => { root.open(i); }
-                        drag-start => { root.drag-start(i); }
-                        drag-move(x, y) => { root.drag-move(x, y); }
-                        drag-end(x, y) => { root.drag-end(x, y); }
-                        menu(x, y) => { root.menu(i, x, y); }
+
+                    // Column headers (click to sort); aligned with the row columns
+                    HorizontalLayout {
+                        height: 22px;
+                        padding-left: 39px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        Header {
+                            horizontal-stretch: 1;
+                            label: "Name";
+                            active: root.sort-key == 0;
+                            descending: root.sort-desc;
+                            clicked => { root.sort(0); }
+                        }
+                        Header {
+                            width: 74px;
+                            right: true;
+                            label: "Size";
+                            active: root.sort-key == 1;
+                            descending: root.sort-desc;
+                            clicked => { root.sort(1); }
+                        }
+                        Header {
+                            width: 104px;
+                            right: true;
+                            label: "Modified";
+                            active: root.sort-key == 2;
+                            descending: root.sort-desc;
+                            clicked => { root.sort(2); }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        // Empty space: a left click clears the selection, a right click opens the menu without a row.
+                        TouchArea {
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.down) {
+                                    keys.focus();
+                                    if (e.button == PointerEventButton.right) {
+                                        root.menu(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                    } else if (e.button == PointerEventButton.left && !e.modifiers.control && !e.modifiers.meta) {
+                                        root.action("clear");
+                                    }
+                                }
+                            }
+                        }
+                        list := ScrollArea {
+                            spacing: 0px;
+                            for row[i] in root.rows: Row {
+                                item: row;
+                                last: i == root.rows.length - 1;
+                                pressed => { keys.focus(); }
+                                select(mode) => { root.select(i, mode); }
+                                open => { root.open(i); }
+                                drag-start => { root.drag-start(i); }
+                                drag-move(x, y) => { root.drag-move(x, y); }
+                                drag-end(x, y) => { root.drag-end(x, y); }
+                                menu(x, y) => { root.menu(i, x, y); }
+                            }
+                        }
+                        if root.note != "": Text {
+                            x: 24px;
+                            width: parent.width - 48px;
+                            height: parent.height;
+                            text: root.note;
+                            color: Theme.text-3;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // Footer bar
+                    Rectangle {
+                        height: 28px;
+                        Rectangle {
+                            y: 0;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+                        Text {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height;
+                            text: root.footer;
+                            color: Theme.text-2;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
                 }
-                if root.note != "": Text {
-                    x: 24px;
-                    width: parent.width - 48px;
-                    height: parent.height;
-                    text: root.note;
-                    color: Theme.text-3;
-                    font-size: 12.5px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
-
-            // Subtle status line: item count, or what is selected
-            Text {
-                height: 16px;
-                text: root.footer;
-                color: Theme.text-3;
-                font-size: 11px;
-                vertical-alignment: center;
-                overflow: elide;
             }
         }
-    }
-}
-
-// Round copy button between the panes.
-component Move inherits Rectangle {
-    in property <string> icon;
-    in property <bool> enabled;
-    callback clicked();
-    width: 40px;
-    height: 40px;
-    border-radius: 20px;
-    background: !root.enabled ? Theme.field : ta.has-hover ? Theme.accent-hover : Theme.accent;
-    opacity: root.enabled ? 1.0 : 0.5;
-    animate background { duration: 120ms; }
-    ta := TouchArea {
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => {
-            if (root.enabled) {
-                root.clicked();
-            }
-        }
-    }
-    Glyph {
-        name: root.icon;
-        size: 18px;
-        tint: root.enabled ? #ffffff : Theme.text-3;
     }
 }
 
@@ -535,6 +757,10 @@ export component FileBrowser inherits Rectangle {
     in property <string> remote-path;
     in property <[FileRow]> local-rows;
     in property <[FileRow]> remote-rows;
+    in property <[PlaceItem]> local-places;
+    in property <[PlaceItem]> remote-places;
+    in-out property <string> local-search;
+    in-out property <string> remote-search;
     in property <string> local-note;
     in property <string> remote-note;
     in property <string> local-footer;
@@ -568,6 +794,7 @@ export component FileBrowser inherits Rectangle {
     callback upload();
     callback download();
     callback refresh();
+    callback search(bool, string);
     // (remote, row, 0 plain / 1 toggle / 2 range)
     callback select(bool, int, int);
     // (remote, what): keys and menu entries without arguments, see file_browser_model::action.
@@ -687,10 +914,14 @@ export component FileBrowser inherits Rectangle {
 
             lp := Pane {
                 horizontal-stretch: 1;
-                title: "This computer";
+                title: "This computer (Local)";
                 icon: "desktop";
                 path: root.local-path;
                 rows: root.local-rows;
+                places: root.local-places;
+                search <=> root.local-search;
+                transfer-label: "Send →";
+                transfer-enabled: root.local-selected > 0 && root.remote-path != "" && root.connected;
                 note: root.local-note;
                 footer: root.local-footer;
                 can-up: root.local-can-up;
@@ -704,6 +935,8 @@ export component FileBrowser inherits Rectangle {
                 up => { root.local-up(); }
                 back => { root.action(false, "back"); }
                 go(p) => { root.local-go(p); }
+                search-edited(q) => { root.search(false, q); }
+                transfer => { root.upload(); }
                 select(i, mode) => { root.select(false, i, mode); }
                 open(i) => { root.local-open(i); }
                 mkdir(n) => { root.local-mkdir(n); }
@@ -724,29 +957,17 @@ export component FileBrowser inherits Rectangle {
                 menu(i, x, y) => { root.open-menu(false, i, x, y); }
             }
 
-            VerticalLayout {
-                width: 44px;
-                spacing: 12px;
-                alignment: center;
-                Move {
-                    icon: "arrow-right";
-                    enabled: root.local-selected > 0 && root.remote-path != "" && root.connected;
-                    clicked => { root.upload(); }
-                }
-                Move {
-                    icon: "arrow-left";
-                    enabled: root.remote-selected > 0 && root.local-path != "" && root.connected;
-                    clicked => { root.download(); }
-                }
-            }
-
             rp := Pane {
                 horizontal-stretch: 1;
-                title: root.remote-title;
+                title: root.remote-title + " (Remote)";
                 icon: "windows";
                 enabled: root.connected;
                 path: root.remote-path;
                 rows: root.remote-rows;
+                places: root.remote-places;
+                search <=> root.remote-search;
+                transfer-label: "← Download";
+                transfer-enabled: root.remote-selected > 0 && root.local-path != "" && root.connected;
                 note: root.remote-note;
                 footer: root.remote-footer;
                 can-up: root.remote-can-up;
@@ -760,6 +981,8 @@ export component FileBrowser inherits Rectangle {
                 up => { root.remote-up(); }
                 back => { root.action(true, "back"); }
                 go(p) => { root.remote-go(p); }
+                search-edited(q) => { root.search(true, q); }
+                transfer => { root.download(); }
                 select(i, mode) => { root.select(true, i, mode); }
                 open(i) => { root.remote-open(i); }
                 mkdir(n) => { root.remote-mkdir(n); }

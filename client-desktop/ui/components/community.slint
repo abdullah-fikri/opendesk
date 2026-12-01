@@ -132,15 +132,23 @@ export component MenuSeparator inherits Rectangle {
     }
 }
 
-// Glass panel for the community menus and the cascading picker: the elevated popover colour, a hairline edge and a soft shadow.
+// Popover Glass panel for community menus and cascading picker: backdrop-blurred glass, specular top catch, soft depth.
 export component GlassPanel inherits Rectangle {
-    background: Theme.elev;
+    background: Theme.glass-pop-bg;
+    backdrop-blur: Theme.glass-pop-blur;
     border-radius: 10px;
     border-width: 0.5px;
-    border-color: Theme.pop-edge;
-    drop-shadow-blur: 24px;
-    drop-shadow-color: Theme.pop-shadow;
-    drop-shadow-offset-y: 8px;
+    border-color: Theme.glass-pop-rim;
+    drop-shadow-blur: 28px;
+    drop-shadow-color: Theme.glass-pop-shadow;
+    drop-shadow-offset-y: 10px;
+    Rectangle {
+        x: 10px;
+        y: 0.5px;
+        width: max(0px, parent.width - 20px);
+        height: 1px;
+        background: Theme.glass-pop-spec;
+    }
     VerticalLayout {
         padding: 5px;
         spacing: 0px;

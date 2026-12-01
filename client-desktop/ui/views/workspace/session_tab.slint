@@ -11,26 +11,46 @@ export component SessionTab inherits Rectangle {
     in property <bool> selected: false;
     callback select();
     callback close();
+    // Right click: open the session in a window of its own.
+    callback detach();
 
     height: 30px;
     min-width: 120px;
     max-width: 220px;
     horizontal-stretch: 1;
     border-radius: 8px;
-    background: root.selected ? Theme.surf : ta.has-hover ? Theme.hover-soft : transparent;
-    drop-shadow-blur: root.selected ? 6px : 0px;
+    background: root.lifted ? Theme.surf : root.selected ? Theme.surf : ta.has-hover ? Theme.hover-soft : transparent;
+    drop-shadow-blur: root.lifted ? 14px : root.selected ? 6px : 0px;
     drop-shadow-offset-y: root.selected ? 1px : 0px;
     drop-shadow-color: root.selected ? Theme.shadow : transparent;
-    border-width: root.selected && Theme.dark ? 0.5px : 0px;
-    border-color: Theme.card-edge;
+    border-width: root.lifted ? 1.5px : root.selected && Theme.dark ? 0.5px : 0px;
+    border-color: root.lifted ? Theme.accent : Theme.card-edge;
     animate background { duration: 120ms; }
 
+    // Pulled off the strip with the left button held: set once per press, so the tab is torn out only once.
+    property <bool> torn: false;
+    // Being dragged (past a few pixels): the tab looks picked up and the cursor holds it, so the drag is visible
+    // before the window opens.
+    property <bool> lifted: ta.pressed && !root.torn && (abs(ta.mouse-x - ta.pressed-x) > 4px || abs(ta.mouse-y - ta.pressed-y) > 4px);
+
     ta := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.lifted ? MouseCursor.grabbing : MouseCursor.pointer;
+        moved => {
+            if (self.pressed && !root.torn && (self.mouse-y < -18px || self.mouse-y > root.height + 18px)) {
+                root.torn = true;
+                root.detach();
+            }
+        }
         pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.torn = false;
+            }
             // Middle click closes the tab, like a browser.
             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) {
                 root.close();
+            }
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                root.detach();
             }
         }
         clicked => { root.select(); }
@@ -50,8 +70,8 @@ export component SessionTab inherits Rectangle {
         }
         Text {
             horizontal-stretch: 1;
-            text: root.session.title;
-            color: root.selected ? Theme.text : Theme.text-2;
+            text: root.lifted ? "Drag out to open in a window" : root.session.title;
+            color: root.lifted ? Theme.accent-tx : root.selected ? Theme.text : Theme.text-2;
             font-size: 12.5px;
             font-weight: root.selected ? 600 : 500;
             vertical-alignment: center;
@@ -79,7 +99,7 @@ export component SessionTab inherits Rectangle {
 
     Tooltip {
         TipBox {
-            text: root.session.subtitle != "" ? root.session.title + " — " + root.session.subtitle : root.session.title;
+            text: (root.session.subtitle != "" ? root.session.title + " — " + root.session.subtitle : root.session.title) + " · Drag out or right-click: own window";
         }
     }
 }

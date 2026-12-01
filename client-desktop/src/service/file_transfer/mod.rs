@@ -49,6 +49,8 @@ pub static IN_FLIGHT_CHUNKS: AtomicUsize = AtomicUsize::new(0);
 pub static LAST_RECEIVED_MS: AtomicU64 = AtomicU64::new(0);
 /// Bumped when the relay connection drops; senders abort transfers started on an older connection.
 static TRANSFER_EPOCH: AtomicU64 = AtomicU64::new(0);
+/// Bumped when the user cancels: every send that started before it stops (unlike a lost connection, it is not resumed).
+static CANCEL_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// Items received from each partner, so copy-paste never sends them back to it.
 static RECEIVED: Mutex<ReceivedFiles> = Mutex::new(ReceivedFiles::new());
@@ -435,6 +437,15 @@ fn forget_ack(id: &str) {
 pub fn abort_pending_sends() {
     TRANSFER_EPOCH.fetch_add(1, Ordering::SeqCst);
     PENDING_ACKS.lock().clear();
+}
+
+/// Stops every send in progress or waiting, on the user's request (the transfer panel's Cancel).
+pub fn cancel_sends() {
+    CANCEL_GEN.fetch_add(1, Ordering::SeqCst);
+}
+
+pub(crate) fn cancel_gen() -> u64 {
+    CANCEL_GEN.load(Ordering::SeqCst)
 }
 
 fn epoch() -> u64 {

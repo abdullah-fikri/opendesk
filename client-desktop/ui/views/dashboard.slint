@@ -8,7 +8,7 @@ import { ScrollArea } from "../components/scroll_area.slint";
 import { Glyph } from "../components/glyph.slint";
 import { AppTile } from "../components/app_tile.slint";
 import { GlassMenu, GlassItem, GlassSep } from "../components/menu.slint";
-import { Btn, Seg, SegWrap, Card, GroupLabel, RowLine, TipBox, AppearancePicker } from "../components/controls.slint";
+import { Btn, Seg, SegWrap, Card, GroupLabel, RowLine, TipBox } from "../components/controls.slint";
 import { DragArea } from "../components/window_frame.slint";
 import { CommunityItem, GroupItem } from "../types.slint";
 import { CommunityChip, ActionRow, MenuSeparator, GlassPanel } from "../components/community.slint";
@@ -23,9 +23,10 @@ export component NavItem inherits Rectangle {
     in property <bool> compact: false;
     callback clicked();
 
-    height: 30px;
-    border-radius: 7px;
+    height: 32px;
+    border-radius: 9px;
     background: root.active ? Theme.hover2 : ta.has-hover ? Theme.hover-soft : transparent;
+    animate background { duration: 170ms; }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -44,14 +45,15 @@ export component NavItem inherits Rectangle {
             text: root.label;
             color: Theme.text;
             font-size: 13px;
-            font-weight: 500;
+            font-weight: root.active ? 600 : 500;
             vertical-alignment: center;
             overflow: elide;
         }
         if !root.compact && root.count != "": Text {
             text: root.count;
             color: Theme.text-3;
-            font-size: 12px;
+            font-size: 11.5px;
+            font-weight: 500;
             vertical-alignment: center;
         }
     }
@@ -60,43 +62,66 @@ export component NavItem inherits Rectangle {
     }
 }
 
-// Platform icon on a soft square with the online dot in its corner.
+// Platform icon badge: saturated when online, desaturated platform hue + opacity when offline, smooth status transition.
 component PlatformTile inherits Rectangle {
     in property <string> platform;
     in property <bool> online: false;
     // History rows: no online state is known, so no dot.
     in property <bool> show_dot: true;
-    in property <length> edge: 40px;
+    in property <length> edge: 44px;
 
     property <string> p: root.platform.to-lowercase();
+    property <bool> is_win: root.p.starts-with("windows");
+    property <bool> is_mobile: root.p.starts-with("android") || root.p.starts-with("ios");
+    property <bool> muted: !root.online && root.show_dot;
 
     width: root.edge;
     height: root.edge;
-    border-radius: root.edge * 0.275;
-    background: Theme.surf2;
 
-    Glyph {
-        name: root.p.starts-with("android") || root.p.starts-with("ios") ? "phone"
-            : root.p.starts-with("windows") ? "windows" : "desktop";
-        size: root.edge * 0.47;
-        tint: Theme.text-2;
-        opacity: root.online || !root.show_dot ? 1.0 : 0.62;
-    }
-    if root.show_dot: Rectangle {
-        x: root.edge - 9px - 2.5px;
-        y: root.edge - 9px - 2.5px;
-        width: 17px;
-        height: 17px;
-        border-radius: 8.5px;
-        background: Theme.surf;
+    // Gradient badge: desaturated platform tint when offline (never a flat dead-grey block).
+    Rectangle {
+        width: root.edge;
+        height: root.edge;
+        border-radius: root.edge * 0.25;
+        clip: true;
+        opacity: root.muted ? 0.72 : 1.0;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: root.muted ? #00000010 : #00000022;
+        background: root.muted
+            ? (root.is_win ? @linear-gradient(160deg, #8BA6BF 0%, #6D87A0 100%)
+                : root.is_mobile ? @linear-gradient(160deg, #8BB39E 0%, #6B9480 100%)
+                : @linear-gradient(160deg, #9197A3 0%, #737985 100%))
+            : root.is_win ? @linear-gradient(160deg, #1EB8F5 0%, #0078D4 100%)
+            : root.is_mobile ? @linear-gradient(160deg, #3CD986 0%, #1E9E5B 100%)
+            : @linear-gradient(160deg, #7C8494 0%, #525968 100%);
+        animate opacity { duration: 260ms; easing: ease-out; }
+
+        // Crisp subtle top inner edge
         Rectangle {
-            width: 12px;
-            height: 12px;
-            border-radius: 6px;
-            background: root.online ? Theme.green : Theme.surf;
-            border-width: root.online ? 0px : 1.5px;
-            border-color: Theme.text-3;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 1px;
+            background: #ffffff4d;
         }
+
+        Glyph {
+            name: root.is_mobile ? "phone" : root.is_win ? "windows" : "desktop";
+            size: root.edge * 0.46;
+            tint: #ffffff;
+        }
+    }
+
+    // Solid status dot with smooth online/offline color transition
+    if root.show_dot: Rectangle {
+        x: root.edge - 7px;
+        y: root.edge - 7px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: root.online ? Theme.green : Theme.text-3;
+        animate background { duration: 260ms; easing: ease-out; }
     }
 }
 
@@ -111,7 +136,7 @@ component SectionHead inherits HorizontalLayout {
     Text {
         text: root.title;
         color: root.muted ? Theme.text-2 : Theme.text;
-        font-size: 15px;
+        font-size: 13px;
         font-weight: 600;
         vertical-alignment: center;
     }
@@ -119,38 +144,65 @@ component SectionHead inherits HorizontalLayout {
         text: root.count;
         color: Theme.text-3;
         font-size: 13px;
+        font-weight: 500;
         vertical-alignment: center;
     }
 }
 
-// One device as a card: platform tile, name and ID; the host details and the Rename / Remove actions appear in
-// the bottom row on hover or selection, beside Connect.
+// Native Desktop Collection Device Card:
+// - Borderless (surface close to background, no SaaS grey outline)
+// - Dual-layer elevation: wide ambient shadow (outer) + tight contact shadow (inner)
+// - Hover uses luminance + elevation lift (no blue border, no translateY)
+// - Selected uses soft transparent accent tint only
+// - Offline uses opacity + desaturated platform hue with smooth 260ms status transition
 component DeviceCard inherits Rectangle {
     in property <string> name;
     in property <string> desk_id;
-    in property <string> detail;
     in property <string> platform;
     in property <bool> online: true;
     in property <bool> history: false;
     in property <bool> selected: false;
-    in property <bool> can_rename: false;
     callback select();
     callback connect();
-    // Right click: the device's context menu at this window position.
     callback menu(length, length);
 
     property <bool> dim: !root.online && !root.history;
-    property <bool> hot: ta.has-hover || root.selected;
-    border-radius: 12px;
-    background: root.hot ? Theme.card-hover : Theme.surf;
-    drop-shadow-blur: Theme.shadow-blur;
-    drop-shadow-offset-y: 3px;
-    drop-shadow-color: Theme.shadow;
-    border-width: root.selected ? 1.5px : Theme.dark ? 0.5px : 0px;
-    border-color: root.selected ? Theme.accent-line : Theme.card-edge;
+
+    border-radius: 13px;
+    background: root.selected ? Theme.card-sel : ta.has-hover ? Theme.card-hover-fill : Theme.card-fill;
+    // Wide ambient shadow (lifts smoothly on hover, settles when selected)
+    drop-shadow-blur: root.selected ? 0px : ta.has-hover ? Theme.shadow-ambient-hover-blur : Theme.shadow-ambient-blur;
+    drop-shadow-offset-y: root.selected ? 0px : ta.has-hover ? Theme.shadow-ambient-hover-y : Theme.shadow-ambient-y;
+    drop-shadow-color: root.selected ? transparent : ta.has-hover ? Theme.shadow-ambient-hover : Theme.shadow-ambient;
+    opacity: root.dim ? (ta.has-hover ? 0.84 : 0.60) : 1.0;
+    animate background { duration: 180ms; easing: ease-out; }
+    animate drop-shadow-blur { duration: 200ms; easing: ease-out; }
+    animate drop-shadow-offset-y { duration: 200ms; easing: ease-out; }
+    animate drop-shadow-color { duration: 200ms; easing: ease-out; }
+    animate opacity { duration: 260ms; easing: ease-out; }
+
+    // Tight contact shadow + subtle top edge specular catch (no full border)
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 13px;
+        background: root.selected ? transparent : ta.has-hover ? Theme.card-hover-fill : Theme.card-fill;
+        drop-shadow-blur: root.selected ? 0px : Theme.shadow-contact-blur;
+        drop-shadow-offset-y: root.selected ? 0px : Theme.shadow-contact-y;
+        drop-shadow-color: root.selected ? transparent : Theme.shadow-contact;
+        animate background { duration: 180ms; easing: ease-out; }
+
+        if !root.selected: Rectangle {
+            x: 13px;
+            y: 0px;
+            width: max(0px, parent.width - 26px);
+            height: 1px;
+            background: Theme.card-top-spec;
+        }
+    }
 
     ta := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: default;
         clicked => { root.select(); }
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
@@ -165,65 +217,44 @@ component DeviceCard inherits Rectangle {
         }
     }
 
-
-    VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-        HorizontalLayout {
-            spacing: 12px;
-            height: 40px;
-            PlatformTile {
-                platform: root.platform;
-                online: root.online;
-                show_dot: !root.history;
-                opacity: root.dim ? 0.62 : 1.0;
-            }
-            VerticalLayout {
-                alignment: center;
-                spacing: 2px;
-                opacity: root.dim ? 0.62 : 1.0;
-                Text {
-                    text: root.name;
-                    color: Theme.text;
-                    font-size: 14px;
-                    font-weight: 600;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.desk_id;
-                    color: Theme.text-2;
-                    font-size: 12px;
-                    font-family: Theme.mono;
-                    overflow: elide;
-                }
-            }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 18px;
+        padding-bottom: 18px;
+        spacing: 14px;
+        PlatformTile {
+            y: (parent.height - self.height) / 2;
+            edge: 44px;
+            platform: root.platform;
+            online: root.online;
+            show_dot: !root.history;
         }
-        HorizontalLayout {
-            height: 26px;
-            spacing: 6px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 4px;
             Text {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                text: root.detail;
-                visible: root.hot;
-                color: Theme.text-2;
-                font-size: 12px;
-                vertical-alignment: center;
+                text: root.name;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 600;
                 overflow: elide;
             }
-            Btn {
-                height: 26px;
-                label: "Connect";
-                kind: root.dim ? "default" : root.selected ? "acc" : "tint";
-                enabled: !root.dim;
-                clicked => { root.connect(); }
+            Text {
+                text: root.desk_id;
+                color: Theme.text-2;
+                font-size: 12px;
+                font-family: Theme.mono;
+                letter-spacing: 0.3px;
+                overflow: elide;
             }
         }
     }
 }
 
-// One device as a list row (56px): name | device ID | host details | actions. Every column has its own
-// place, so the actions that appear on hover or selection never squeeze the details.
+// One device as a list row (54px): platform tile | name | device ID | host details (no repetitive Connect button).
 component DeviceRow inherits Rectangle {
     in property <string> name;
     in property <string> desk_id;
@@ -232,21 +263,19 @@ component DeviceRow inherits Rectangle {
     in property <bool> online: true;
     in property <bool> history: false;
     in property <bool> selected: false;
-    in property <bool> can_rename: false;
     in property <bool> narrow: false;
     in property <bool> first: false;
     callback select();
     callback connect();
-    // Right click: the device's context menu at this window position.
     callback menu(length, length);
 
     property <bool> dim: !root.online && !root.history;
-    property <bool> hot: ta.has-hover || root.selected;
-    height: 56px;
-    background: root.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover-soft : transparent;
+    height: 54px;
+    background: root.selected ? Theme.card-sel : ta.has-hover ? Theme.hover-soft : transparent;
+    animate background { duration: 170ms; }
 
     ta := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: default;
         clicked => { root.select(); }
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
@@ -261,7 +290,7 @@ component DeviceRow inherits Rectangle {
         }
     }
 
-    if !root.first: Rectangle {
+    if !root.first && !root.selected: Rectangle {
         x: 64px;
         y: 0;
         width: root.width - 64px;
@@ -270,20 +299,18 @@ component DeviceRow inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: 16px;
-        padding-right: 12px;
-        spacing: 16px;
+        padding-right: 16px;
+        spacing: 14px;
 
         PlatformTile {
             y: (parent.height - self.height) / 2;
-            edge: 32px;
+            edge: 34px;
             platform: root.platform;
             online: root.online;
             show_dot: !root.history;
             opacity: root.dim ? 0.62 : 1.0;
         }
-        // Name
         Text {
-            // Same base width in every row, so the columns line up.
             horizontal-stretch: 1;
             min-width: 120px;
             preferred-width: 120px;
@@ -295,41 +322,25 @@ component DeviceRow inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        // Device ID
         Text {
-            width: 112px;
+            width: 118px;
             text: root.desk_id;
             color: Theme.text-2;
             opacity: root.dim ? 0.62 : 1.0;
-            font-size: 12.5px;
+            font-size: 12px;
             font-family: Theme.mono;
             vertical-alignment: center;
         }
-        // No status column: the section heading (Online / Offline) and the dot on the platform tile show it.
-        // Host details: the widest column
-        if !root.narrow: Text {
-            horizontal-stretch: 1.6;
+        if !root.narrow && root.detail != "": Text {
+            horizontal-stretch: 1.4;
             min-width: 80px;
             preferred-width: 80px;
             text: root.detail;
-            color: root.dim ? Theme.text-3 : Theme.text-2;
+            color: Theme.text-3;
             font-size: 12px;
+            horizontal-alignment: right;
             vertical-alignment: center;
             overflow: elide;
-        }
-        // Actions: a fixed slot, filled on hover or selection
-        HorizontalLayout {
-            width: 270px;
-            spacing: 4px;
-            alignment: end;
-            Btn {
-                y: (parent.height - self.height) / 2;
-                height: 28px;
-                label: "Connect";
-                kind: root.dim ? "default" : root.selected ? "acc" : "tint";
-                enabled: !root.dim;
-                clicked => { root.connect(); }
-            }
         }
     }
 }
@@ -566,14 +577,8 @@ component GroupColumn inherits Rectangle {
     callback delete_community();
     callback manage();
 
-    background: Theme.dark ? #282828 : #F1EFEB;
-
-    // Hairline towards the content.
-    Rectangle {
-        x: parent.width - 1px;
-        width: 1px;
-        background: Theme.line;
-    }
+    background: Theme.glass-primary-bg;
+    backdrop-blur: Theme.glass-primary-blur;
 
     VerticalLayout {
         padding-left: 10px;
@@ -775,29 +780,35 @@ export component DashboardView inherits FocusScope {
     callback manage_communities();
 
     callback copy_local_id();
+    callback copy_device_id(string);
     callback request_connect(string);
     // File browser for a device (id, name): no remote screen, no session tab.
     callback browse_device(string, string);
 
-    // Device context menu (right click on a card or row): which device and where.
+    // Device context menu & Host Information popover: which device and where.
     property <bool> dm-history: false;
     property <string> dm-id;
     property <string> dm-name;
     property <string> dm-alias;
+    property <string> dm-hostname;
+    property <string> dm-platform;
+    property <string> dm-last-seen;
     property <bool> dm-can-rename: false;
-    // Relay hosts: set by the host lists right before show-device-menu (offline devices can be deleted).
     property <bool> dm-online: false;
     property <length> dm-x;
     property <length> dm-y;
 
-    function show-device-menu(history: bool, id: string, name: string, alias: string, can-rename: bool, x: length, y: length) {
+    function show-device-menu(history: bool, id: string, name: string, alias: string, hostname: string, platform: string, last-seen: string, can-rename: bool, x: length, y: length) {
         root.dm-history = history;
         root.dm-id = id;
         root.dm-name = name;
         root.dm-alias = alias;
+        root.dm-hostname = hostname;
+        root.dm-platform = platform;
+        root.dm-last-seen = last-seen;
         root.dm-can-rename = can-rename;
-        root.dm-x = min(x - root.absolute-position.x, root.width - 224px);
-        root.dm-y = min(y - root.absolute-position.y, root.height - 300px);
+        root.dm-x = max(8px, min(x - root.absolute-position.x, root.width - 224px));
+        root.dm-y = max(8px, min(y - root.absolute-position.y, root.height - 320px));
         device-menu.show();
     }
 
@@ -809,15 +820,25 @@ export component DashboardView inherits FocusScope {
             width: 214px;
             GlassItem {
                 label: "Connect";
+                enabled: root.dm-online || root.dm-history;
                 clicked => { root.request_connect(root.dm-id); }
             }
             GlassItem {
                 label: "Browse Files";
+                enabled: root.dm-online || root.dm-history;
                 clicked => { root.browse_device(root.dm-id, root.dm-name); }
+            }
+            GlassItem {
+                label: "Information";
+                clicked => { info-pop.show(); }
+            }
+            GlassItem {
+                label: "Copy Device ID";
+                clicked => { root.copy_device_id(root.dm-id); }
             }
             if root.dm-can-rename || root.dm-history: GlassSep { }
             if root.dm-can-rename: GlassItem {
-                label: "Rename";
+                label: "Rename…";
                 clicked => {
                     if (root.dm-history) {
                         root.open_rename(root.dm-id, root.dm-alias);
@@ -833,7 +854,7 @@ export component DashboardView inherits FocusScope {
                     root.prompt_delete_history(root.dm-id, root.dm-alias != "" ? root.dm-alias + " (" + root.dm-id + ")" : root.dm-id);
                 }
             }
-            // Relay hosts (admin edition): groups and deleting offline devices (docs/features/communities.md).
+            // Relay hosts (admin edition): groups and deleting offline devices.
             if !root.dm-history && (root.can_group || root.host_delete_supported): GlassSep { }
             if !root.dm-history && root.can_group: GlassItem {
                 label: "Add to Group…";
@@ -843,12 +864,70 @@ export component DashboardView inherits FocusScope {
                 label: "Remove from “" + root.active_group_name + "”";
                 clicked => { root.set_group_member(root.active_group, root.dm-id, false); }
             }
-            // Only offline devices can be deleted; the relay refuses online ones too.
             if !root.dm-history && root.host_delete_supported: GlassItem {
                 label: root.dm-online ? "Delete Device (online)" : "Delete Device…";
                 danger: true;
                 enabled: !root.dm-online;
                 clicked => { root.delete_host(root.dm-id, root.dm-name); }
+            }
+        }
+    }
+
+    // Compact floating Host Information popover (Popover Glass: backdrop blur, specular highlight, no header/footer)
+    info-pop := PopupWindow {
+        x: max(12px, min(root.dm-x, root.width - 316px));
+        y: max(12px, min(root.dm-y, root.height - 210px));
+        width: 300px;
+        Rectangle {
+            width: 300px;
+            background: Theme.glass-pop-bg;
+            backdrop-blur: Theme.glass-pop-blur;
+            border-radius: 12px;
+            border-width: 0.5px;
+            border-color: Theme.glass-pop-rim;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: Theme.glass-pop-shadow;
+            Rectangle {
+                x: 12px;
+                y: 0.5px;
+                width: max(0px, parent.width - 24px);
+                height: 1px;
+                background: Theme.glass-pop-spec;
+            }
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Name"; color: Theme.text-2; font-size: 12px; }
+                    Text { horizontal-stretch: 1; text: root.dm-name; color: Theme.text; font-size: 12px; font-weight: 500; horizontal-alignment: right; overflow: elide; }
+                }
+                if root.dm-hostname != "": HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Hostname"; color: Theme.text-2; font-size: 12px; }
+                    Text { horizontal-stretch: 1; text: root.dm-hostname; color: Theme.text; font-size: 11.5px; font-weight: 500; font-family: Theme.mono; horizontal-alignment: right; overflow: elide; }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Device ID"; color: Theme.text-2; font-size: 12px; }
+                    Text { horizontal-stretch: 1; text: root.dm-id; color: Theme.text; font-size: 11.5px; font-weight: 500; font-family: Theme.mono; horizontal-alignment: right; }
+                }
+                if root.dm-platform != "": HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Platform"; color: Theme.text-2; font-size: 12px; }
+                    Text { horizontal-stretch: 1; text: root.dm-platform; color: Theme.text; font-size: 11.5px; font-weight: 500; font-family: Theme.mono; horizontal-alignment: right; overflow: elide; }
+                }
+                if !root.dm-history: HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Status"; color: Theme.text-2; font-size: 12px; }
+                    Text { horizontal-stretch: 1; text: root.dm-online ? "Online" : "Offline"; color: root.dm-online ? Theme.green : Theme.text-2; font-size: 12px; font-weight: 600; horizontal-alignment: right; }
+                }
+                if root.dm-last-seen != "": HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: root.dm-history ? "Last Connected" : "Last Seen"; color: Theme.text-2; font-size: 12px; }
+                    Text { horizontal-stretch: 1; text: root.dm-last-seen; color: Theme.text; font-size: 11.5px; font-weight: 500; font-family: Theme.mono; horizontal-alignment: right; overflow: elide; }
+                }
             }
         }
     }
@@ -880,7 +959,7 @@ export component DashboardView inherits FocusScope {
     property <bool> compact_side: root.width < 980px;
     // Width of the content beside the sidebar (and group column) decides the narrow layout.
     property <bool> narrow: root.width - root.side_w - root.groups_w < 620px;
-    property <length> side_w: root.compact_side ? 64px : 260px;
+    property <length> side_w: root.compact_side ? 64px : 228px;
     property <length> groups_w: root.community_view ? (root.compact_side ? 180px : 220px) : 0px;
     // Group actions offered on the device cards.
     property <bool> can_group: root.communities_supported && root.communities.length > 0;
@@ -963,10 +1042,18 @@ export component DashboardView inherits FocusScope {
         padding: 0px;
         spacing: 0px;
 
-        // ---- Sidebar
+        // ---- Sidebar (Primary Glass)
         Rectangle {
             width: root.side_w;
-            background: Theme.side;
+            background: Theme.glass-primary-bg;
+            backdrop-blur: Theme.glass-primary-blur;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Theme.glass-primary-spec;
+            }
             VerticalLayout {
                 padding-left: root.compact_side ? 8px : 12px;
                 padding-right: self.padding-left;
@@ -1144,24 +1231,6 @@ export component DashboardView inherits FocusScope {
                 }
 
                 Rectangle { vertical-stretch: 1; }
-
-                // Appearance
-                HorizontalLayout {
-                    padding-left: root.compact_side ? 0px : 10px;
-                    padding-right: root.compact_side ? 0px : 0px;
-                    padding-top: 4px;
-                    alignment: root.compact_side ? center : space-between;
-                    if !root.compact_side: Text {
-                        text: "Appearance";
-                        color: Theme.text-2;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                    }
-                    AppearancePicker {
-                        compact: root.compact_side;
-                        chosen(a) => { root.save_appearance(a); }
-                    }
-                }
             }
         }
 
@@ -1196,147 +1265,18 @@ export component DashboardView inherits FocusScope {
             manage => { root.manage_communities(); }
         }
 
-        // ---- Main
-        VerticalLayout {
+        // ---- Main (layered so scrolling devices pass behind the Floating Glass topbar with live backdrop-blur)
+        Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
-            spacing: 0px;
+            clip: true;
 
-            // Top bar: the search centred over the content, view mode, refresh and Settings on the right. The
-            // window buttons sit higher, in the top 32 px of the corner, so the bar's controls start below them and
-            // keep clear of them on the right.
-            top := Rectangle {
-                height: 56px;
-                property <length> pr: root.as_new_session_page ? 20px : 150px;
-                property <length> cy: 20px;
-                // Room for a centred search between the right group and its mirror image on the left.
-                property <length> room: self.width - 2 * (tools.width + self.pr + 16px);
-                DragArea { }
-
-                Rectangle {
-                    x: top.room >= 240px ? (parent.width - self.width) / 2 : root.pad;
-                    y: top.cy;
-                    width: top.room >= 240px ? min(680px, top.room)
-                        : max(120px, parent.width - root.pad - tools.width - top.pr - 16px);
-                    height: 28px;
-                    border-radius: 7px;
-                    // `field`, not `inp`: in dark `inp` is the bar's own colour and the box would vanish.
-                    background: search-ta.has-hover || search-input.has-focus ? Theme.hover2 : Theme.field;
-                    // Focus ring outside the box, like the design's 3 px ring.
-                    if search-input.has-focus: Rectangle {
-                        x: -3px;
-                        y: -3px;
-                        width: parent.width + 6px;
-                        height: parent.height + 6px;
-                        border-radius: 10px;
-                        border-width: 3px;
-                        border-color: Theme.ring;
-                    }
-                    // A click anywhere in the box (icon, placeholder) puts the cursor in it.
-                    search-ta := TouchArea {
-                        mouse-cursor: text;
-                        clicked => { search-input.focus(); }
-                    }
-                    Glyph {
-                        x: 9px;
-                        name: "search";
-                        size: 14px;
-                        tint: Theme.text-3;
-                    }
-                    if root.search_text == "": Text {
-                        x: 34px;
-                        width: parent.width - 68px;
-                        height: parent.height;
-                        text: root.hosts_view ? "Search name, ID, device, platform" : "Search name or ID";
-                        color: Theme.text-3;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    search-input := TextInput {
-                        x: 34px;
-                        width: parent.width - 68px;
-                        height: parent.height;
-                        text <=> root.search_text;
-                        color: Theme.text;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        single-line: true;
-                        edited => { root.search_edited(self.text); }
-                        key-pressed(e) => { root.list_key(e) }
-                    }
-                    if root.search_text != "": Rectangle {
-                        x: parent.width - 26px;
-                        y: 3px;
-                        width: 22px;
-                        height: 22px;
-                        border-radius: 6px;
-                        background: clear-ta.has-hover ? Theme.hover2 : transparent;
-                        clear-ta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.clear_search();
-                                search-input.focus();
-                            }
-                        }
-                        Glyph {
-                            name: "close";
-                            size: 10px;
-                            tint: Theme.text-2;
-                        }
-                    }
-                }
-
-                tools := HorizontalLayout {
-                    x: parent.width - self.width - top.pr;
-                    y: top.cy;
-                    width: self.preferred-width;
-                    height: 28px;
-                    spacing: 8px;
-                    SegWrap {
-                        y: (parent.height - self.height) / 2;
-                        Seg {
-                            icon: "grid";
-                            tip: "Card view";
-                            selected: root.view_mode == 0;
-                            clicked => { root.view_mode = 0; }
-                        }
-                        Seg {
-                            icon: "list";
-                            tip: "List view";
-                            selected: root.view_mode == 1;
-                            clicked => { root.view_mode = 1; }
-                        }
-                    }
-                    if root.hosts_view: Btn {
-                        kind: "ghost";
-                        icon: "refresh";
-                        tip: "Refresh";
-                        clicked => { root.refresh_hosts(); }
-                    }
-                    if !root.as_new_session_page: Rectangle {
-                        width: 9px;
-                        Rectangle {
-                            width: 1px;
-                            height: 18px;
-                            background: Theme.line;
-                        }
-                    }
-                    if !root.as_new_session_page: Btn {
-                        icon: "sliders";
-                        label: root.narrow ? "" : root.is_admin ? "Settings" : "Server";
-                        tip: root.is_admin ? "Settings" : "Relay server and performance";
-                        on: root.settings_shown;
-                        clicked => { root.open_settings(); }
-                    }
-                }
-            }
-
-            // Content
+            // Content (starts below the 56px Floating Glass topbar via padding-top: 64px)
             list-keys := FocusScope {
-                vertical-stretch: 1;
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
                 capture-key-pressed(e) => { root.list_key(e) }
                 key-pressed(e) => {
                     if (e.text == Key.Return && root.selected_id != "") {
@@ -1355,7 +1295,7 @@ export component DashboardView inherits FocusScope {
                     body := VerticalLayout {
                         padding-left: root.pad;
                         padding-right: root.pad - 10px;
-                        padding-top: 8px;
+                        padding-top: 64px;
                         padding-bottom: 40px;
                         spacing: 0px;
 
@@ -1381,30 +1321,19 @@ export component DashboardView inherits FocusScope {
                             }
                         }
 
-                        // Title
+                        // Title (subtitle removed per design)
                         Text {
                             text: !root.hosts_view ? "Session History"
                                 : root.community_view ? (root.active_group != "" ? root.active_group_name : root.active_community_name)
                                 : root.host_filter == 1 ? "Online" : root.host_filter == 2 ? "Offline" : "All Devices";
                             color: Theme.text;
-                            font-size: 28px;
+                            font-size: 26px;
                             font-weight: 700;
                             letter-spacing: -0.5px;
                             overflow: elide;
                         }
-                        Text {
-                            text: root.community_view
-                                ? (root.active_group != "" ? root.active_community_name : "Every device of this community") + " — "
-                                    + root.hosts_online.length + " online · " + root.hosts_offline.length + " offline"
-                                : root.hosts_view
-                                ? root.host_online_total + " online · " + root.host_offline_total + " offline"
-                                : root.history_total == 0 ? "Devices you connect to appear here."
-                                : root.history_total + (root.history_total == 1 ? " device" : " devices") + " you connected to";
-                            color: Theme.text-2;
-                            font-size: 13px;
-                        }
 
-                        Rectangle { height: 24px; }
+                        Rectangle { height: 20px; }
 
                         // Quick connect and this device
                         HorizontalLayout {
@@ -1467,34 +1396,35 @@ export component DashboardView inherits FocusScope {
                             }
                             if !root.narrow: Rectangle { horizontal-stretch: 0.0001; }
 
-                            // This device
+                            // This device (wider card matching design)
                             if !root.narrow: Card {
-                                width: 287px;
+                                width: 304px;
                                 VerticalLayout {
-                                    padding: 8px;
-                                    padding-left: 16px;
-                                    spacing: 4px;
+                                    padding: 10px;
+                                    padding-left: 18px;
+                                    padding-right: 14px;
+                                    spacing: 3px;
                                     Text {
                                         text: "This device";
-                                        color: Theme.text-2;
+                                        color: Theme.text-3;
                                         font-size: 11px;
-                                        font-weight: 600;
+                                        font-weight: 500;
                                     }
                                     HorizontalLayout {
-                                        spacing: 12px;
+                                        spacing: 16px;
                                         Text {
                                             horizontal-stretch: 1;
                                             text: root.local_desk_id;
                                             color: Theme.text;
-                                            font-size: 16px;
-                                            font-weight: 500;
+                                            font-size: 15px;
+                                            font-weight: 600;
                                             font-family: Theme.mono;
-                                            letter-spacing: 0.8px;
+                                            letter-spacing: 0.6px;
                                             vertical-alignment: center;
                                             overflow: elide;
                                         }
                                         Btn {
-                                            width: 112px;
+                                            width: 96px;
                                             label: root.copied ? "Copied" : "Copy ID";
                                             icon: root.copied ? "check" : "";
                                             clicked => {
@@ -1714,36 +1644,34 @@ export component DashboardView inherits FocusScope {
                                 count: root.hosts_online.length;
                             }
                             if root.view_mode == 0: on-grid := Rectangle {
-                                property <int> cols: max(1, min(4, floor((self.width + 16px) / 316px)));
-                                property <length> cw: (self.width - (self.cols - 1) * 16px) / self.cols;
-                                height: ceil(root.hosts_online.length / self.cols) * 128px - 16px;
+                                property <int> cols: max(1, min(4, floor((self.width + 14px) / 298px)));
+                                property <length> cw: (self.width - (self.cols - 1) * 14px) / self.cols;
+                                height: ceil(root.hosts_online.length / self.cols) * 98px - 14px;
                                 for h[i] in root.hosts_online: DeviceCard {
-                                    x: mod(i, on-grid.cols) * (on-grid.cw + 16px);
-                                    y: floor(i / on-grid.cols) * 128px;
+                                    x: mod(i, on-grid.cols) * (on-grid.cw + 14px);
+                                    y: floor(i / on-grid.cols) * 98px;
                                     changed selected => {
                                         if (self.selected) {
                                             list.reveal(body.y + on-sec.y + on-grid.y + self.y, self.height);
                                         }
                                     }
                                     width: on-grid.cw;
-                                    height: 112px;
+                                    height: 84px;
                                     name: h.alias != "" ? h.alias : h.device_name;
                                     desk_id: h.desk_id;
                                     platform: h.platform;
-                                    detail: h.platform + (h.alias != "" ? " · " + h.device_name : "");
                                     online: true;
                                     selected: h.desk_id == root.selected_id;
-                                    can_rename: root.host_alias_supported;
                                     select => { root.select_row(h.desk_id); }
                                     connect => { root.request_connect(h.desk_id); }
-                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, root.host_alias_supported, x, y); }
+                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, h.device_name, h.platform, "Just now", root.host_alias_supported, x, y); }
                                 }
                             }
                             if root.view_mode == 1: on-list := Card {
-                                height: root.hosts_online.length * 56px;
+                                height: root.hosts_online.length * 54px;
                                 clip: true;
                                 for h[i] in root.hosts_online: DeviceRow {
-                                    y: i * 56px;
+                                    y: i * 54px;
                                     changed selected => {
                                         if (self.selected) {
                                             list.reveal(body.y + on-sec.y + on-list.y + self.y, self.height);
@@ -1758,17 +1686,16 @@ export component DashboardView inherits FocusScope {
                                     detail: h.platform + (h.alias != "" ? " · " + h.device_name : "");
                                     online: true;
                                     selected: h.desk_id == root.selected_id;
-                                    can_rename: root.host_alias_supported;
                                     select => { root.select_row(h.desk_id); }
                                     connect => { root.request_connect(h.desk_id); }
-                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, root.host_alias_supported, x, y); }
+                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, h.device_name, h.platform, "Just now", root.host_alias_supported, x, y); }
                                 }
                             }
                         }
 
                         // ---- Relay hosts: offline
                         if root.show_offline: off-sec := VerticalLayout {
-                            padding-top: 32px;
+                            padding-top: 28px;
                             spacing: 12px;
                             HorizontalLayout {
                                 SectionHead {
@@ -1789,36 +1716,34 @@ export component DashboardView inherits FocusScope {
                                 }
                             }
                             if root.view_mode == 0: off-grid := Rectangle {
-                                property <int> cols: max(1, min(4, floor((self.width + 16px) / 316px)));
-                                property <length> cw: (self.width - (self.cols - 1) * 16px) / self.cols;
-                                height: ceil(root.hosts_offline.length / self.cols) * 128px - 16px;
+                                property <int> cols: max(1, min(4, floor((self.width + 14px) / 298px)));
+                                property <length> cw: (self.width - (self.cols - 1) * 14px) / self.cols;
+                                height: ceil(root.hosts_offline.length / self.cols) * 98px - 14px;
                                 for h[i] in root.hosts_offline: DeviceCard {
-                                    x: mod(i, off-grid.cols) * (off-grid.cw + 16px);
-                                    y: floor(i / off-grid.cols) * 128px;
+                                    x: mod(i, off-grid.cols) * (off-grid.cw + 14px);
+                                    y: floor(i / off-grid.cols) * 98px;
                                     changed selected => {
                                         if (self.selected) {
                                             list.reveal(body.y + off-sec.y + off-grid.y + self.y, self.height);
                                         }
                                     }
                                     width: off-grid.cw;
-                                    height: 112px;
+                                    height: 84px;
                                     name: h.alias != "" ? h.alias : h.device_name;
                                     desk_id: h.desk_id;
                                     platform: h.platform;
-                                    detail: h.platform + (h.alias != "" ? " · " + h.device_name : "") + " · last seen " + h.last_seen;
                                     online: false;
                                     selected: h.desk_id == root.selected_id;
-                                    can_rename: root.host_alias_supported;
                                     select => { root.select_row(h.desk_id); }
                                     connect => { root.request_connect(h.desk_id); }
-                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, root.host_alias_supported, x, y); }
+                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, h.device_name, h.platform, h.last_seen, root.host_alias_supported, x, y); }
                                 }
                             }
                             if root.view_mode == 1: off-list := Card {
-                                height: root.hosts_offline.length * 56px;
+                                height: root.hosts_offline.length * 54px;
                                 clip: true;
                                 for h[i] in root.hosts_offline: DeviceRow {
-                                    y: i * 56px;
+                                    y: i * 54px;
                                     changed selected => {
                                         if (self.selected) {
                                             list.reveal(body.y + off-sec.y + off-list.y + self.y, self.height);
@@ -1830,56 +1755,53 @@ export component DashboardView inherits FocusScope {
                                     name: h.alias != "" ? h.alias : h.device_name;
                                     desk_id: h.desk_id;
                                     platform: h.platform;
-                                    detail: h.platform + (h.alias != "" ? " · " + h.device_name : "") + " · last seen " + h.last_seen;
+                                    detail: h.platform + (h.alias != "" ? " · " + h.device_name : "") + " · " + h.last_seen;
                                     online: false;
                                     selected: h.desk_id == root.selected_id;
-                                    can_rename: root.host_alias_supported;
                                     select => { root.select_row(h.desk_id); }
                                     connect => { root.request_connect(h.desk_id); }
-                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, root.host_alias_supported, x, y); }
+                                    menu(x, y) => { root.dm-online = h.online; root.show-device-menu(false, h.desk_id, h.alias != "" ? h.alias : h.device_name, h.alias, h.device_name, h.platform, h.last_seen, root.host_alias_supported, x, y); }
                                 }
                             }
                         }
 
                         // ---- Session history
                         if !root.hosts_view && root.history_items.length > 0: hist-sec := VerticalLayout {
-                            padding-top: 32px;
+                            padding-top: 28px;
                             spacing: 12px;
                             SectionHead {
                                 title: "Recent";
                                 count: root.history_items.length;
                             }
                             if root.view_mode == 0: hist-grid := Rectangle {
-                                property <int> cols: max(1, min(4, floor((self.width + 16px) / 316px)));
-                                property <length> cw: (self.width - (self.cols - 1) * 16px) / self.cols;
-                                height: ceil(root.history_items.length / self.cols) * 128px - 16px;
+                                property <int> cols: max(1, min(4, floor((self.width + 14px) / 298px)));
+                                property <length> cw: (self.width - (self.cols - 1) * 14px) / self.cols;
+                                height: ceil(root.history_items.length / self.cols) * 98px - 14px;
                                 for item[i] in root.history_items: DeviceCard {
-                                    x: mod(i, hist-grid.cols) * (hist-grid.cw + 16px);
-                                    y: floor(i / hist-grid.cols) * 128px;
+                                    x: mod(i, hist-grid.cols) * (hist-grid.cw + 14px);
+                                    y: floor(i / hist-grid.cols) * 98px;
                                     changed selected => {
                                         if (self.selected) {
                                             list.reveal(body.y + hist-sec.y + hist-grid.y + self.y, self.height);
                                         }
                                     }
                                     width: hist-grid.cw;
-                                    height: 112px;
+                                    height: 84px;
                                     history: true;
                                     name: item.alias != "" ? item.alias : item.desk_id;
                                     desk_id: item.alias != "" ? item.desk_id : "Unnamed device";
                                     platform: "";
-                                    detail: "Last connected " + item.last_connected;
                                     selected: item.desk_id == root.selected_id;
-                                    can_rename: true;
                                     select => { root.select_row(item.desk_id); }
                                     connect => { root.request_connect(item.desk_id); }
-                                    menu(x, y) => { root.show-device-menu(true, item.desk_id, item.alias != "" ? item.alias : item.desk_id, item.alias, true, x, y); }
+                                    menu(x, y) => { root.dm-online = true; root.show-device-menu(true, item.desk_id, item.alias != "" ? item.alias : item.desk_id, item.alias, "", "", item.last_connected, true, x, y); }
                                 }
                             }
                             if root.view_mode == 1: hist-list := Card {
-                                height: root.history_items.length * 56px;
+                                height: root.history_items.length * 54px;
                                 clip: true;
                                 for item[i] in root.history_items: DeviceRow {
-                                    y: i * 56px;
+                                    y: i * 54px;
                                     changed selected => {
                                         if (self.selected) {
                                             list.reveal(body.y + hist-sec.y + hist-list.y + self.y, self.height);
@@ -1892,15 +1814,140 @@ export component DashboardView inherits FocusScope {
                                     name: item.alias != "" ? item.alias : item.desk_id;
                                     desk_id: item.alias != "" ? item.desk_id : "Unnamed device";
                                     platform: "";
-                                    detail: "Last connected " + item.last_connected;
+                                    detail: item.last_connected;
                                     selected: item.desk_id == root.selected_id;
-                                    can_rename: true;
                                     select => { root.select_row(item.desk_id); }
                                     connect => { root.request_connect(item.desk_id); }
-                                    menu(x, y) => { root.show-device-menu(true, item.desk_id, item.alias != "" ? item.alias : item.desk_id, item.alias, true, x, y); }
+                                    menu(x, y) => { root.dm-online = true; root.show-device-menu(true, item.desk_id, item.alias != "" ? item.alias : item.desk_id, item.alias, "", "", item.last_connected, true, x, y); }
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Seamless Top Bar: matches the main page background; scrolled cards softly blur beneath it.
+            top := Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 56px;
+                background: Theme.topbar-bg;
+                backdrop-blur: 16px;
+                property <length> pr: root.as_new_session_page ? 20px : 150px;
+                property <length> cy: 14px;
+                property <length> room: self.width - 2 * (tools.width + self.pr + 16px);
+
+                DragArea { }
+
+                Rectangle {
+                    x: top.room >= 240px ? (parent.width - self.width) / 2 : root.pad;
+                    y: top.cy;
+                    width: top.room >= 240px ? min(680px, top.room)
+                        : max(120px, parent.width - root.pad - tools.width - top.pr - 16px);
+                    height: 32px;
+                    border-radius: 9px;
+                    background: search-input.has-focus ? Theme.glass-float-focus : search-ta.has-hover ? Theme.hover2 : Theme.field;
+                    border-width: search-input.has-focus ? 0.5px : 0px;
+                    border-color: Theme.card-hover-edge;
+                    animate background { duration: 170ms; easing: ease-out; }
+                    search-ta := TouchArea {
+                        mouse-cursor: text;
+                        clicked => { search-input.focus(); }
+                    }
+                    Glyph {
+                        x: 9px;
+                        name: "search";
+                        size: 14px;
+                        tint: Theme.text-3;
+                    }
+                    if root.search_text == "": Text {
+                        x: 34px;
+                        width: parent.width - 68px;
+                        height: parent.height;
+                        text: root.hosts_view ? "Search name, ID, device, platform" : "Search name or ID";
+                        color: Theme.text-3;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    search-input := TextInput {
+                        x: 34px;
+                        width: parent.width - 68px;
+                        height: parent.height;
+                        text <=> root.search_text;
+                        color: Theme.text;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => { root.search_edited(self.text); }
+                        key-pressed(e) => { root.list_key(e) }
+                    }
+                    if root.search_text != "": Rectangle {
+                        x: parent.width - 26px;
+                        y: 5px;
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 6px;
+                        background: clear-ta.has-hover ? Theme.hover2 : transparent;
+                        clear-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.clear_search();
+                                search-input.focus();
+                            }
+                        }
+                        Glyph {
+                            name: "close";
+                            size: 10px;
+                            tint: Theme.text-2;
+                        }
+                    }
+                }
+
+                tools := HorizontalLayout {
+                    x: parent.width - self.width - top.pr;
+                    y: top.cy + 2px;
+                    width: self.preferred-width;
+                    height: 28px;
+                    spacing: 8px;
+                    SegWrap {
+                        y: (parent.height - self.height) / 2;
+                        Seg {
+                            icon: "grid";
+                            tip: "Card view";
+                            selected: root.view_mode == 0;
+                            clicked => { root.view_mode = 0; }
+                        }
+                        Seg {
+                            icon: "list";
+                            tip: "List view";
+                            selected: root.view_mode == 1;
+                            clicked => { root.view_mode = 1; }
+                        }
+                    }
+                    if root.hosts_view: Btn {
+                        kind: "ghost";
+                        icon: "refresh";
+                        tip: "Refresh";
+                        clicked => { root.refresh_hosts(); }
+                    }
+                    if !root.as_new_session_page: Rectangle {
+                        width: 9px;
+                        Rectangle {
+                            width: 1px;
+                            height: 18px;
+                            background: Theme.line;
+                        }
+                    }
+                    if !root.as_new_session_page: Btn {
+                        icon: "sliders";
+                        label: root.narrow ? "" : root.is_admin ? "Settings" : "Server";
+                        tip: root.is_admin ? "Settings" : "Relay server and performance";
+                        on: root.settings_shown;
+                        clicked => { root.open_settings(); }
                     }
                 }
             }
