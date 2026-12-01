@@ -49,12 +49,9 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer_lock: Option<bool>,
     /// Appearance of the window: dark, light, or unset to follow the system; read it with
-    /// [`Settings::appearance`]. Kept for rollback compatibility with older builds.
+    /// [`Settings::appearance`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dark_mode: Option<bool>,
-    /// Extended appearance ("light", "dark"); unset follows `dark_mode` / system.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub theme_mode: Option<String>,
     /// Accent color index (0 = Blue, 1 = Red, 2 = Purple, 3 = Green, 4 = Orange, 5 = Graphite).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent_color: Option<i32>,
@@ -114,7 +111,6 @@ impl Settings {
             mic_on_at_start: None,
             pointer_lock: None,
             dark_mode: None,
-            theme_mode: None,
             accent_color: None,
             last_seen_version: String::new(),
             show_whats_new: true,
@@ -135,15 +131,10 @@ impl Settings {
 
     /// Appearance (`Theme.appearance` in the UI): 0 = follow the system (default), 1 = light, 2 = dark.
     pub fn appearance(&self) -> i32 {
-        match self.theme_mode.as_deref() {
-            Some("dark") => 2,
-            Some("light") => 1,
-            Some("frosted") => 0,
-            _ => match self.dark_mode {
-                None => 0,
-                Some(false) => 1,
-                Some(true) => 2,
-            },
+        match self.dark_mode {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
         }
     }
 

@@ -96,17 +96,16 @@ pub fn set_pointer_lock(on: bool) {
 
 /// Stores the window's appearance: 0 = follow the system, 1 = light, 2 = dark.
 pub fn set_appearance(appearance: i32) {
-    let (dark, mode, name) = match appearance {
-        1 => (Some(false), Some("light".to_string()), "light"),
-        2 => (Some(true), Some("dark".to_string()), "dark"),
-        _ => (None, None, "system"),
+    let (dark, name) = match appearance {
+        1 => (Some(false), "light"),
+        2 => (Some(true), "dark"),
+        _ => (None, "system"),
     };
     let mut settings = storage::load_settings();
-    if settings.dark_mode == dark && settings.theme_mode == mode {
+    if settings.dark_mode == dark {
         return;
     }
     settings.dark_mode = dark;
-    settings.theme_mode = mode;
     storage::save_settings(&settings);
     logger::info("settings", &format!("Appearance: {name}"));
 }
