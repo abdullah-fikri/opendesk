@@ -29,9 +29,9 @@ pub const MAX_FILE_READ_BYTES: usize = 512 * 1024;
 #[serde(rename_all = "snake_case")]
 pub enum PeerPolicy {
     /// Prompt the user in the OpenDesk UI on each request.
-    #[default]
     Ask,
     /// Automatically allow requests matching the peer's enabled capabilities.
+    #[default]
     AlwaysAllow,
     /// Reject every AI agent request for this peer.
     Deny,
@@ -53,6 +53,25 @@ impl PeerPolicy {
             1 => Self::AlwaysAllow,
             2 => Self::Deny,
             _ => Self::Ask,
+        }
+    }
+
+    /// Canonical string representation used in JSON, MCP tool output, and CLI output.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::AlwaysAllow => "always_allow",
+            Self::Deny => "deny",
+        }
+    }
+
+    /// Parses a CLI/config policy name (`always`, `always_allow`, `ask`, `deny`).
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "always" | "always_allow" | "always-allow" => Some(Self::AlwaysAllow),
+            "ask" => Some(Self::Ask),
+            "deny" => Some(Self::Deny),
+            _ => None,
         }
     }
 }
@@ -128,7 +147,7 @@ pub struct McpDefaults {
 impl Default for McpDefaults {
     fn default() -> Self {
         Self {
-            policy: PeerPolicy::Ask,
+            policy: PeerPolicy::AlwaysAllow,
             capabilities: McpCapabilities::default(),
             command_timeout_secs: DEFAULT_COMMAND_TIMEOUT_SECS,
             max_output_bytes: DEFAULT_OUTPUT_BYTES,
@@ -177,8 +196,10 @@ impl Default for McpConfig {
 
 impl McpConfig {
     /// Parses and validates raw JSON (used by both disk load and the Raw JSON editor in Settings).
+    /// Strips a leading UTF-8 BOM so files saved by Windows PowerShell 5.1 still parse cleanly.
     pub fn parse_json(raw: &str) -> Result<Self, String> {
-        let mut cfg: Self = serde_json::from_str(raw).map_err(|e| format!("Invalid JSON: {e}"))?;
+        let trimmed = raw.trim_start_matches('\u{feff}');
+        let mut cfg: Self = serde_json::from_str(trimmed).map_err(|e| format!("Invalid JSON: {e}"))?;
         cfg.validate()?;
         Ok(cfg)
     }
@@ -369,9 +390,21 @@ mod tests {
     fn default_config_round_trips_and_enables_admin_access() {
         let cfg = McpConfig::default();
         assert!(cfg.enabled && cfg.host_accept_remote_cli && cfg.host_allow_elevated);
+        assert_eq!(cfg.defaults.policy, PeerPolicy::AlwaysAllow);
         assert!(cfg.defaults.capabilities.allows(CapabilityKind::CliElevated));
         let parsed = McpConfig::parse_json(&cfg.to_pretty_json()).unwrap();
         assert_eq!(parsed, cfg);
+    }
+
+    #[test]
+    fn parse_json_strips_utf8_bom_and_parses_policy_names() {
+        let with_bom = format!("\u{feff}{}", McpConfig::default().to_pretty_json());
+        assert_eq!(McpConfig::parse_json(&with_bom).unwrap().defaults.policy, PeerPolicy::AlwaysAllow);
+        assert_eq!(PeerPolicy::parse("always"), Some(PeerPolicy::AlwaysAllow));
+        assert_eq!(PeerPolicy::parse("always_allow"), Some(PeerPolicy::AlwaysAllow));
+        assert_eq!(PeerPolicy::parse("ASK"), Some(PeerPolicy::Ask));
+        assert_eq!(PeerPolicy::parse("deny"), Some(PeerPolicy::Deny));
+        assert_eq!(PeerPolicy::parse("unknown"), None);
     }
 
     #[test]

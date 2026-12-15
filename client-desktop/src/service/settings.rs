@@ -172,7 +172,7 @@ fn apply_gateway(ctx: &AppContext, url: String) {
     ctx.relay.reconnect.store(true, Ordering::SeqCst);
 }
 
-/// Watches `config.json` so a CLI change reaches the running app within about a second.
+/// Watches `config.json` (and `mcp.json` on desktop editions) so CLI changes reach the running app within about a second.
 pub fn spawn_watcher(ctx: Ctx) {
     crate::infra::thread::spawn_named("settings-watch", move || {
         loop {
@@ -182,6 +182,9 @@ pub fn spawn_watcher(ctx: Ctx) {
             if !on_disk.is_empty() && on_disk != current {
                 logger::info("settings", &format!("Gateway changed on disk: {current} -> {on_disk}"));
                 apply_gateway(&ctx, on_disk);
+            }
+            if ctx.edition != Edition::Headless {
+                crate::service::mcp::reload_from_disk(&ctx);
             }
         }
     });

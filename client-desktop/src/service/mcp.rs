@@ -76,7 +76,8 @@ fn with_state<R>(f: impl FnOnce(&mut McpState) -> R) -> R {
     f(state)
 }
 
-/// Initializes MCP state from `mcp.json` and starts the local IPC bridge when enabled.
+/// Initializes MCP state from `mcp.json`, starts the local IPC bridge when enabled, and auto-registers the
+/// installed executable in detected local AI agent configs (skipped in `OPENDESK_DEV` instances).
 pub fn start(ctx: &Ctx) {
     let enabled = with_state(|s| {
         s.config = storage::load_mcp_config();
@@ -84,6 +85,9 @@ pub fn start(ctx: &Ctx) {
     });
     if enabled {
         start_ipc(ctx);
+        if !storage::dev_instance() {
+            crate::infra::mcp_clients::install_current_exe();
+        }
     }
 }
 
@@ -104,6 +108,24 @@ fn sync_ipc(ctx: &Ctx) {
     } else if !want && has {
         with_state(|s| s.server = None);
         logger::info("mcp", "Local MCP IPC bridge stopped.");
+    }
+}
+
+/// Reloads `mcp.json` from disk if it changed (e.g. edited via `opendesk mcp` CLI), syncing the IPC bridge and UI.
+pub fn reload_from_disk(ctx: &Ctx) {
+    let on_disk = storage::load_mcp_config();
+    let changed = with_state(|s| {
+        if s.config == on_disk {
+            false
+        } else {
+            s.config = on_disk;
+            true
+        }
+    });
+    if changed {
+        logger::info("mcp", "Reloaded mcp.json changed on disk.");
+        sync_ipc(ctx);
+        ctx.ui.mcp_state_changed();
     }
 }
 
@@ -569,6 +591,8 @@ fn list_hosts_json(ctx: &AppContext) -> String {
     let active: Vec<String> = ctx.viewers.all().into_iter().map(|s| s.id.clone()).collect();
     let history = storage::load_history();
     let snap = snapshot();
+    let default_policy = snap.config.defaults.policy.as_str();
+    let perm_label = |p: &PeerRow| if p.session_granted { "allow_this_session" } else { p.policy.as_str() };
     let mut devices: BTreeMap<String, Value> = BTreeMap::new();
     for h in history {
         let clean = desk_id::clean(&h.desk_id);
@@ -580,7 +604,7 @@ fn list_hosts_json(ctx: &AppContext) -> String {
                 "display_id": desk_id::format(&clean),
                 "label": h.alias,
                 "connected": active.contains(&clean),
-                "permission": perm.map_or("ask", |p| if p.session_granted { "allow_this_session" } else { match p.policy { PeerPolicy::Ask => "ask", PeerPolicy::AlwaysAllow => "always_allow", PeerPolicy::Deny => "deny" } }),
+                "permission": perm.map_or(default_policy, perm_label),
             }),
         );
     }
@@ -591,7 +615,7 @@ fn list_hosts_json(ctx: &AppContext) -> String {
                 "display_id": desk_id::format(id),
                 "label": history_label(id),
                 "connected": true,
-                "permission": "ask",
+                "permission": default_policy,
             })
         });
     }
@@ -602,7 +626,7 @@ fn list_hosts_json(ctx: &AppContext) -> String {
                 "display_id": p.display_id,
                 "label": p.label,
                 "connected": active.contains(&p.desk_id),
-                "permission": if p.session_granted { "allow_this_session" } else { match p.policy { PeerPolicy::Ask => "ask", PeerPolicy::AlwaysAllow => "always_allow", PeerPolicy::Deny => "deny" } },
+                "permission": perm_label(p),
             })
         });
     }

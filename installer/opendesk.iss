@@ -76,6 +76,8 @@ Filename: "{cmd}"; Parameters: "/c del /F /Q ""%APPDATA%\OpenDesk\watchdog.lock"
 Filename: "{cmd}"; Parameters: "/c reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v OpenDesk /f & reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v OpenDeskWatchdog /f"; Flags: runhidden; RunOnceId: "DelRunKeys"
 
 [Run]
+; Auto-register `opendesk mcp` in detected local AI agent configs for the installing user (no-op on Headless).
+Filename: "{app}\{#MyAppExeName}"; Parameters: "mcp install --quiet"; Flags: runhidden skipifsilent runasoriginaluser
 ; Runs as the original (non-elevated) user; the app hands off to the service (or the elevated task) itself.
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 

@@ -16,6 +16,7 @@ pub mod file_channel;
 pub mod identity;
 pub mod key_pins;
 pub mod logger;
+pub mod mcp_clients;
 pub mod mcp_ipc;
 pub mod p2p;
 pub mod pointer_lock;

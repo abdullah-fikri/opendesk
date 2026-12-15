@@ -82,10 +82,22 @@ fn accept_loop(listener: TcpListener, token: String, handler: LineHandler, stop:
     }
 }
 
-fn serve_client(mut stream: TcpStream, expected_token: &str, handler: &LineHandler, stop: &AtomicBool) {
+fn serve_client(stream: TcpStream, expected_token: &str, handler: &LineHandler, stop: &AtomicBool) {
+    serve_client_with_timeout(stream, expected_token, handler, stop, AUTH_TIMEOUT);
+}
+
+fn serve_client_with_timeout(
+    mut stream: TcpStream,
+    expected_token: &str,
+    handler: &LineHandler,
+    stop: &AtomicBool,
+    auth_timeout: Duration,
+) {
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(AUTH_TIMEOUT));
     let Ok(reader_stream) = stream.try_clone() else { return };
+    // Set and clear the timeout on `reader_stream` itself: on Windows, `try_clone()` duplicates the socket
+    // handle and clearing SO_RCVTIMEO on `stream` alone can leave the 5s auth timeout active on the clone.
+    let _ = reader_stream.set_read_timeout(Some(auth_timeout));
     let mut reader = BufReader::new(reader_stream);
 
     // SECURITY: require a valid bearer token from `mcp.ipc` before processing any JSON-RPC frame.
@@ -100,6 +112,7 @@ fn serve_client(mut stream: TcpStream, expected_token: &str, handler: &LineHandl
         logger::warn("mcp", "Rejected local IPC client with invalid token.");
         return;
     }
+    let _ = reader.get_ref().set_read_timeout(None);
     let _ = stream.set_read_timeout(None);
 
     let mut client_name = String::from("AI Agent");
@@ -159,7 +172,10 @@ pub fn run_stdio_bridge() -> i32 {
     let Ok(read_stream) = stream.try_clone() else {
         return 1;
     };
-    // Forward server responses -> stdout on a background thread.
+    let stdin_eof = Arc::new(AtomicBool::new(false));
+    let stdin_eof_out = Arc::clone(&stdin_eof);
+    // Forward server responses -> stdout on a background thread. If the app closes the IPC connection while
+    // stdin is still open, exit immediately instead of staying alive as a zombie whose next tool call hangs.
     let out_thread = std::thread::spawn(move || {
         let mut reader = BufReader::new(read_stream);
         let mut stdout = io::stdout().lock();
@@ -169,6 +185,9 @@ pub fn run_stdio_bridge() -> i32 {
                 break;
             }
             line.clear();
+        }
+        if !stdin_eof_out.load(Ordering::SeqCst) {
+            std::process::exit(0);
         }
     });
 
@@ -182,6 +201,7 @@ pub fn run_stdio_bridge() -> i32 {
         }
         line.clear();
     }
+    stdin_eof.store(true, Ordering::SeqCst);
     let _ = stream.shutdown(std::net::Shutdown::Both);
     let _ = out_thread.join();
     0
@@ -276,5 +296,39 @@ mod tests {
 
         stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(addr);
+    }
+
+    #[test]
+    fn ipc_client_survives_idle_past_auth_timeout() {
+        let handler: LineHandler = Arc::new(|line, _| Some(format!("echo:{line}")));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let token = random_hex_token();
+        let stop = Arc::new(AtomicBool::new(false));
+        let st = Arc::clone(&stop);
+        let tok = token.clone();
+        std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                serve_client_with_timeout(stream, &tok, &handler, &st, Duration::from_millis(80));
+            }
+        });
+
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        writeln!(client, r#"{{"auth":"{token}"}}"#).unwrap();
+        writeln!(client, "first").unwrap();
+        let mut resp = String::new();
+        reader.read_line(&mut resp).unwrap();
+        assert_eq!(resp.trim(), "echo:first");
+
+        // Stay idle well past the 80 ms auth timeout; the connection must remain open.
+        std::thread::sleep(Duration::from_millis(220));
+        writeln!(client, "second").unwrap();
+        resp.clear();
+        reader.read_line(&mut resp).unwrap();
+        assert_eq!(resp.trim(), "echo:second");
+
+        stop.store(true, Ordering::SeqCst);
     }
 }

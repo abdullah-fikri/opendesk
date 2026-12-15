@@ -55,6 +55,7 @@ and the CLI.
 | `opendesk server <url>` | Set the relay; the running app reconnects within about a second |
 | `opendesk status`, `opendesk id`, `opendesk help` | Show the device name, desk ID, device key fingerprint and relay |
 | `opendesk mcp` | Run the stdio MCP bridge forwarding JSON-RPC to the running desktop app over local loopback IPC ([mcp](mcp.md)) |
+| `opendesk mcp status\|policy\|peer\|host\|enable\|disable\|install` | Inspect/manage MCP permissions from the terminal (GUI and Headless) or auto-register local AI agent configs ([mcp](mcp.md)) |
 | `opendesk trust <id>` | Accept a host's changed device key: forget the pinned one ([e2e](e2e.md)) |
 | `opendesk stop` | Stop OpenDesk and its watchdog (Windows: the service's agent stops itself; an elevated-task copy needs an elevated terminal) |
 | `opendesk uninstall` | Stop everything and remove autostart entries before uninstalling (Linux: the per-user entry) |

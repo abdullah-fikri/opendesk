@@ -11,15 +11,17 @@ use std::env;
 
 use crate::cli_ui::{self, Style};
 use crate::domain::edition::Edition;
+use crate::domain::mcp::{PeerPermission, PeerPolicy};
 use crate::domain::{desk_id, settings};
 use crate::infra::autostart::{self, StopError};
+use crate::infra::mcp_clients::{self, InstallStatus};
 use crate::infra::{console, device, identity, key_pins, logger, storage, user_clipboard, window};
 
 const HELP: &str = "Usage: opendesk <command>\n\n\
 Commands:\n\
 \x20 status                 Show this device's name, ID, key and relay\n\
 \x20 server [url]           Show or set the relay address (e.g. wss://relay.example.com)\n\
-\x20 mcp                    Run the MCP stdio bridge for local AI agents\n\
+\x20 mcp [subcommand]       Run MCP stdio bridge, or manage MCP permissions (see: opendesk mcp help)\n\
 \x20 trust <id>             Accept a host's changed device key\n\
 \x20 stop                   Stop OpenDesk and its watchdog\n\
 \x20 uninstall              Stop OpenDesk and remove autostart entries\n\
@@ -36,6 +38,18 @@ Updates (Windows, run as Administrator):\n\
 \x20 Add --no-wait to update or rollback to return at once instead of showing the progress.\n\
 \x20 The install waits until no remote session is active. Add --now to update to install at once;\n\
 \x20 active host and viewer sessions on this device are disconnected.";
+
+const MCP_HELP: &str = "Usage: opendesk mcp [command]\n\n\
+Commands:\n\
+\x20 (no arguments)                 Run the MCP stdio bridge for local AI agents\n\
+\x20 status                         Show MCP bridge, host remote-CLI, and permission settings\n\
+\x20 policy <always|ask|deny>       Set default viewer permission for remote devices\n\
+\x20 peer <id> <always|ask|deny|remove>\n\
+\x20                                Set or remove permission for a specific remote Desk ID\n\
+\x20 host <on|off> [--elevated on|off]\n\
+\x20                                Allow or block incoming remote CLI on this PC (GUI & Headless)\n\
+\x20 enable | disable               Enable or disable the local MCP bridge\n\
+\x20 install [--quiet]              Auto-register OpenDesk in detected local AI agent configs";
 
 /// Handles a CLI command and exits, or returns when the arguments are for the GUI app.
 pub fn run_if_requested() {
@@ -57,7 +71,7 @@ pub fn run_if_requested() {
         }
         "server" => set_server(rest.first().map(|a| a.trim_start_matches('-').to_string())),
         f if f.starts_with("--server=") => set_server(Some(args[0]["--server=".len()..].to_string())),
-        "mcp" => crate::infra::mcp_ipc::run_stdio_bridge(),
+        "mcp" => mcp_command(rest),
         "trust" => trust(rest.first()),
         "stop" | "kill" => stop(),
         "uninstall" => uninstall(),
@@ -522,6 +536,228 @@ fn clipboard_read(out: Option<&String>, image: bool) -> i32 {
     }
 }
 
+fn mcp_command(rest: &[String]) -> i32 {
+    let Some(sub) = rest.first().map(|s| s.to_ascii_lowercase()) else {
+        return crate::infra::mcp_ipc::run_stdio_bridge();
+    };
+    let tail = rest.get(1..).unwrap_or_default();
+    match sub.as_str() {
+        "status" => mcp_status(),
+        "policy" => mcp_policy(tail),
+        "peer" => mcp_peer(tail),
+        "host" => mcp_host(tail),
+        "enable" => mcp_set_enabled(true),
+        "disable" => mcp_set_enabled(false),
+        "install" => mcp_install(tail),
+        "help" | "--help" | "-h" => Out::open().done(MCP_HELP, 0),
+        _ => Out::open().done(&format!("Unknown mcp subcommand: {}\n\n{MCP_HELP}", rest[0]), 2),
+    }
+}
+
+fn mcp_status() -> i32 {
+    let out = Out::open();
+    let cfg = storage::load_mcp_config();
+    let caps = cfg.defaults.capabilities;
+    let on_off = |b: bool| if b { "on" } else { "off" };
+    let mut text = format!(
+        "[OpenDesk MCP]\n  Config file        : {}\n  Local MCP bridge   : {}\n  Default policy     : {}\n  Default caps       : cli_exec={} cli_elevated={} file_read={} file_write={} screenshot={}\n  Host remote CLI    : {}\n  Host Administrator : {}",
+        storage::mcp_config_path().display(),
+        on_off(cfg.enabled),
+        cfg.defaults.policy.as_str(),
+        on_off(caps.cli_exec),
+        on_off(caps.cli_elevated),
+        on_off(caps.file_read),
+        on_off(caps.file_write),
+        on_off(caps.screenshot),
+        on_off(cfg.host_accept_remote_cli),
+        on_off(cfg.host_allow_elevated),
+    );
+    if cfg.peers.is_empty() {
+        text.push_str("\n  Per-device rules   : none (default policy applies to all remote devices)");
+    } else {
+        text.push_str("\n  Per-device rules   :");
+        for (id, p) in &cfg.peers {
+            let label = if p.label.is_empty() { String::new() } else { format!(" ({})", p.label) };
+            text.push_str(&format!("\n    - {}{} : {}", desk_id::format(id), label, p.policy.as_str()));
+        }
+    }
+    out.done(&text, 0)
+}
+
+fn mcp_policy(args: &[String]) -> i32 {
+    let out = Out::open();
+    let Some(policy) = args.first().and_then(|s| PeerPolicy::parse(s)) else {
+        return out.done("[OpenDesk] Usage: opendesk mcp policy <always|ask|deny>", 2);
+    };
+    let mut cfg = storage::load_mcp_config();
+    cfg.defaults.policy = policy;
+    match storage::save_mcp_config(&cfg) {
+        Ok(()) => out.done(
+            &format!(
+                "[OpenDesk] Default MCP policy set to '{}'.\n  The running app applies this automatically.",
+                policy.as_str()
+            ),
+            0,
+        ),
+        Err(e) => out.done(&format!("[OpenDesk] Failed: {e}"), 1),
+    }
+}
+
+fn mcp_peer(args: &[String]) -> i32 {
+    let out = Out::open();
+    let Some(raw_id) = args.first() else {
+        return out.done("[OpenDesk] Usage: opendesk mcp peer <desk-id> <always|ask|deny|remove>", 2);
+    };
+    let Some(action) = args.get(1) else {
+        return out.done("[OpenDesk] Usage: opendesk mcp peer <desk-id> <always|ask|deny|remove>", 2);
+    };
+    let clean = desk_id::clean(raw_id);
+    if !desk_id::is_valid(&clean) {
+        return out.done(&format!("[OpenDesk] Invalid Desk ID \"{raw_id}\" (expected 9 digits)."), 2);
+    }
+    let mut cfg = storage::load_mcp_config();
+    let verb = action.trim().to_ascii_lowercase();
+    let msg = if matches!(verb.as_str(), "remove" | "rm" | "delete" | "clear" | "reset") {
+        cfg.peers.remove(&clean);
+        format!(
+            "[OpenDesk] Removed custom MCP rule for {} (falls back to default '{}').",
+            desk_id::format(&clean),
+            cfg.defaults.policy.as_str()
+        )
+    } else if let Some(policy) = PeerPolicy::parse(&verb) {
+        let pinned_key = if policy == PeerPolicy::AlwaysAllow {
+            key_pins::pinned(&clean)
+                .map(|k| k.iter().take(10).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(""))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let entry = cfg.peers.entry(clean.clone()).or_insert_with(|| PeerPermission {
+            label: String::new(),
+            pinned_key: String::new(),
+            policy,
+            capabilities: cfg.defaults.capabilities,
+        });
+        entry.policy = policy;
+        if !pinned_key.is_empty() {
+            entry.pinned_key = pinned_key;
+        }
+        format!("[OpenDesk] MCP policy for {} set to '{}'.", desk_id::format(&clean), policy.as_str())
+    } else {
+        return out.done("[OpenDesk] Usage: opendesk mcp peer <desk-id> <always|ask|deny|remove>", 2);
+    };
+    match storage::save_mcp_config(&cfg) {
+        Ok(()) => out.done(&msg, 0),
+        Err(e) => out.done(&format!("[OpenDesk] Failed: {e}"), 1),
+    }
+}
+
+fn mcp_host(args: &[String]) -> i32 {
+    let out = Out::open();
+    let Some((accept, elevated)) = parse_mcp_host_args(args) else {
+        return out.done("[OpenDesk] Usage: opendesk mcp host <on|off> [--elevated on|off]", 2);
+    };
+    let mut cfg = storage::load_mcp_config();
+    if let Some(a) = accept {
+        cfg.host_accept_remote_cli = a;
+    }
+    if let Some(e) = elevated {
+        cfg.host_allow_elevated = e;
+    }
+    match storage::save_mcp_config(&cfg) {
+        Ok(()) => out.done(
+            &format!(
+                "[OpenDesk] Host remote CLI updated (applies immediately on GUI and Headless).\n  Host remote CLI    : {}\n  Host Administrator : {}",
+                if cfg.host_accept_remote_cli { "on" } else { "off" },
+                if cfg.host_allow_elevated { "on" } else { "off" },
+            ),
+            0,
+        ),
+        Err(e) => out.done(&format!("[OpenDesk] Failed: {e}"), 1),
+    }
+}
+
+fn parse_on_off(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "enable" | "yes" | "allow" => Some(true),
+        "off" | "false" | "0" | "disable" | "no" | "deny" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_mcp_host_args(args: &[String]) -> Option<(Option<bool>, Option<bool>)> {
+    if args.is_empty() {
+        return None;
+    }
+    let mut accept = None;
+    let mut elevated = None;
+    let mut i = 0;
+    while i < args.len() {
+        let cur = args[i].to_ascii_lowercase();
+        if cur == "--elevated" || cur == "elevated" {
+            let val = parse_on_off(args.get(i + 1)?)?;
+            elevated = Some(val);
+            i += 2;
+        } else if let Some(v) = cur.strip_prefix("--elevated=") {
+            elevated = Some(parse_on_off(v)?);
+            i += 1;
+        } else if accept.is_none() {
+            accept = Some(parse_on_off(&cur)?);
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+    if accept.is_none() && elevated.is_none() { None } else { Some((accept, elevated)) }
+}
+
+fn mcp_set_enabled(enabled: bool) -> i32 {
+    let out = Out::open();
+    let mut cfg = storage::load_mcp_config();
+    cfg.enabled = enabled;
+    match storage::save_mcp_config(&cfg) {
+        Ok(()) => {
+            out.done(&format!("[OpenDesk] Local MCP bridge {}.", if enabled { "enabled" } else { "disabled" }), 0)
+        }
+        Err(e) => out.done(&format!("[OpenDesk] Failed: {e}"), 1),
+    }
+}
+
+fn mcp_install(args: &[String]) -> i32 {
+    let quiet = args.iter().any(|a| a == "--quiet" || a == "-q");
+    if Edition::current() == Edition::Headless {
+        if !quiet {
+            Out::open().done(
+                "[OpenDesk] Headless edition is host-only and needs no local AI agent MCP config.\n  Use `opendesk mcp host <on|off>` to control incoming remote CLI access.",
+                0,
+            );
+        }
+        return 0;
+    }
+    let reports = mcp_clients::install_current_exe();
+    if quiet {
+        return 0;
+    }
+    let out = Out::open();
+    if reports.is_empty() {
+        return out
+            .done("[OpenDesk] No supported AI agent config directories detected (Antigravity, Cursor, Claude).", 0);
+    }
+    let mut lines = vec![String::from("[OpenDesk] MCP auto-registration:")];
+    for r in reports {
+        let state = match r.status {
+            InstallStatus::Updated => "updated",
+            InstallStatus::AlreadyCurrent => "already configured",
+            InstallStatus::Skipped(ref reason) => {
+                lines.push(format!("  - {:15} : skipped ({reason}) [{}]", r.agent, r.path.display()));
+                continue;
+            }
+        };
+        lines.push(format!("  - {:15} : {state} [{}]", r.agent, r.path.display()));
+    }
+    out.done(&lines.join("\n"), 0)
+}
+
 fn status() -> i32 {
     let out = Out::open();
     let cfg = storage::load_settings();
@@ -550,5 +786,16 @@ mod tests {
         for not_word in ["--background", "--id=123456789", r"C:\Users\x\file.txt", "./file", ""] {
             assert!(!is_command_word(not_word), "{not_word}");
         }
+    }
+
+    #[test]
+    fn parse_mcp_host_args_handles_switches_and_rejects_bad_input() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        assert_eq!(parse_mcp_host_args(&s(&["on"])), Some((Some(true), None)));
+        assert_eq!(parse_mcp_host_args(&s(&["off", "--elevated", "off"])), Some((Some(false), Some(false))));
+        assert_eq!(parse_mcp_host_args(&s(&["--elevated=on"])), Some((None, Some(true))));
+        assert_eq!(parse_mcp_host_args(&s(&["elevated", "off"])), Some((None, Some(false))));
+        assert_eq!(parse_mcp_host_args(&s(&[])), None);
+        assert_eq!(parse_mcp_host_args(&s(&["maybe"])), None);
     }
 }
