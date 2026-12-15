@@ -37,16 +37,54 @@ pub struct GpuSource {
 // SAFETY: D3D11 devices are free-threaded (the encoder also turns on its multithread protection).
 unsafe impl Send for GpuSource {}
 
+/// Encoder quality and VBV tuning derived from the viewer's performance preset and the live frame rate.
+/// VBV scales with `fps` so high-refresh streams (120/144/240 Hz) keep the same wall-clock burst headroom as 60 Hz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncoderTuning {
+    /// `CODECAPI_AVEncCommonQualityVsSpeed` (0 fastest .. 100 best quality).
+    pub quality_vs_speed: u32,
+    /// VBV buffer size in frames of target bitrate.
+    pub vbv_frames: u32,
+}
+
+impl Default for EncoderTuning {
+    fn default() -> Self {
+        Self { quality_vs_speed: 33, vbv_frames: 4 }
+    }
+}
+
+impl EncoderTuning {
+    /// Selects tuning dynamically for `fps` and `bitrate_factor` (Low ~0.5, Medium ~1.0, High >= 2.0).
+    pub fn for_preset(fps: u32, bitrate_factor: f32) -> Self {
+        let fps = fps.max(1);
+        if bitrate_factor >= 2.0 {
+            // High preset: quality band and ~100 ms VBV headroom so full-screen scrolls do not spike QP.
+            Self { quality_vs_speed: 67, vbv_frames: (fps / 10).clamp(6, 20) }
+        } else if bitrate_factor >= 1.0 {
+            // Medium preset: balanced quality and ~75 ms VBV headroom.
+            Self { quality_vs_speed: 50, vbv_frames: (fps * 3 / 40).clamp(4, 10) }
+        } else {
+            // Low preset: fastest band and ~50 ms VBV headroom.
+            Self { quality_vs_speed: 33, vbv_frames: (fps / 20).clamp(2, 6) }
+        }
+    }
+}
+
 impl GpuSource {
-    /// A zero-copy encoder for this source, None when no hardware encoder takes it.
+    /// A zero-copy encoder for this source with default tuning, None when no hardware encoder takes it.
     pub fn encoder(&self, w: u32, h: u32, fps: u32, bitrate: u32) -> Option<H264Encoder> {
+        self.encoder_tuned(w, h, fps, bitrate, EncoderTuning::default())
+    }
+
+    /// A zero-copy encoder for this source with explicit `tuning`, None when no hardware encoder takes it.
+    pub fn encoder_tuned(&self, w: u32, h: u32, fps: u32, bitrate: u32, tuning: EncoderTuning) -> Option<H264Encoder> {
         #[cfg(windows)]
         {
-            H264Encoder::new_gpu(&self.device, self.src_w, self.src_h, w, h, fps, bitrate).ok()
+            H264Encoder::new_gpu_tuned(&self.device, self.src_w, self.src_h, w, h, fps, bitrate, tuning).ok()
         }
         #[cfg(not(windows))]
         {
-            let _ = (w, h, fps, bitrate);
+            let _ = (w, h, fps, bitrate, tuning);
             None
         }
     }
