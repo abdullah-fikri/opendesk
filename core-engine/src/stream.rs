@@ -9,7 +9,7 @@ use crate::codec::delta::{build_atlas, key_header, pack_atlas};
 use crate::codec::frame::{
     FLAG_IDR, FLAG_LOSSLESS, FrameHeader, KIND_DELTA, KIND_H264, LOSSLESS_PATCH, MoveRect, Patch, mixed_payload,
 };
-use crate::codec::h264::{GpuSource, GpuTexture, H264Encoder};
+use crate::codec::h264::{EncoderTuning, GpuSource, GpuTexture, H264Encoder};
 use crate::codec::lossless;
 
 /// What `H264Encoder::encode` / `take_ready` return, with the backend's error dropped (any error means the same).
@@ -167,6 +167,9 @@ pub struct StreamEncoder {
     want_pixels: bool,
     /// Frames without pixels were encoded: the block comparison's reference is old.
     diff_stale: bool,
+    /// Smoothed delta-encode time in microseconds, used to decide whether the hardware can keep scrolling sharp
+    /// via `MoveRect` + lossless tiles within the live frame-rate budget instead of switching to 4:2:0 H.264.
+    delta_encode_us: u64,
 }
 
 impl StreamEncoder {
@@ -207,6 +210,7 @@ impl StreamEncoder {
             gpu_frame: None,
             want_pixels: false,
             diff_stale: false,
+            delta_encode_us: 0,
         }
     }
 
@@ -275,11 +279,12 @@ impl StreamEncoder {
             // Prepare the encoder off the capture thread so the first motion burst does not stall.
             let (tx, rx) = mpsc::channel();
             let (w, h, fps, bps) = (self.width as u32, self.height as u32, self.fps, self.h264_bitrate());
+            let tuning = EncoderTuning::for_preset(fps, self.bitrate_factor);
             let allow_hw = std::env::var("OPENDESK_H264_HW").map(|v| v != "0").unwrap_or(true);
             let gpu = self.gpu_source.clone().filter(|_| allow_hw);
             std::thread::spawn(move || {
-                let zero_copy = gpu.and_then(|g| g.encoder(w, h, fps, bps));
-                let _ = tx.send(zero_copy.or_else(|| H264Encoder::new(w, h, fps, bps, allow_hw).ok()));
+                let zero_copy = gpu.and_then(|g| g.encoder_tuned(w, h, fps, bps, tuning));
+                let _ = tx.send(zero_copy.or_else(|| H264Encoder::new_tuned(w, h, fps, bps, allow_hw, tuning).ok()));
             });
             self.h264_pending = Some(rx);
         }
@@ -322,16 +327,34 @@ impl StreamEncoder {
     /// CBR target: ~2 bits per pixel per second at 60 FPS (3.7 Mbps at 1728x1080), scaled by sqrt(fps / 60)
     /// (consecutive frames differ less at higher rates) and by the preset's factor, and lowered under congestion.
     fn h264_bitrate(&self) -> u32 {
-        let base = (self.width as f64 * self.height as f64 * 2.0).clamp(1_500_000.0, 10_000_000.0);
+        let base = (self.width as f64 * self.height as f64 * 2.0).clamp(1_500_000.0, 24_000_000.0);
         let rate = (self.fps as f64 / 60.0).sqrt();
-        (base * rate * self.bitrate_factor as f64 * (1.0 - 0.7 * self.congestion as f64)) as u32
+        let drop = if self.bitrate_factor >= 2.0 { 0.55 } else { 0.70 };
+        (base * rate * self.bitrate_factor as f64 * (1.0 - drop * self.congestion as f64)).round() as u32
     }
 
-    /// The viewer's performance preset: `bitrate_factor` scales the H.264 target (from the next H.264 frame on),
-    /// `prefer_h264` lets motion switch to H.264 at once on a hardware encoder.
+    /// The viewer's performance preset: `bitrate_factor` scales the H.264 target and encoder tuning,
+    /// `prefer_h264` lets motion switch to H.264 early on a hardware encoder.
     pub fn set_preset(&mut self, bitrate_factor: f32, prefer_h264: bool) {
-        self.bitrate_factor = bitrate_factor.clamp(0.25, 4.0);
+        let next = bitrate_factor.clamp(0.25, 4.0);
+        let old_tuning = EncoderTuning::for_preset(self.fps, self.bitrate_factor);
+        let new_tuning = EncoderTuning::for_preset(self.fps, next);
+        self.bitrate_factor = next;
         self.prefer_h264 = prefer_h264;
+        if old_tuning != new_tuning && (self.h264.is_some() || self.h264_pending.is_some()) {
+            self.rebuild_h264();
+        }
+    }
+
+    /// True when the frame is a scroll covered mostly by OS `MoveRect` copies and hardware delta encoding fits
+    /// comfortably inside the live frame-rate budget (at any refresh rate, 60..240 Hz). Keeping these frames on
+    /// Delta + `MoveRect` + lossless tiles avoids unnecessary 4:2:0 H.264 blur while scrolling text or UI.
+    fn is_scroll_sharp(&self, f: &FrameInput, n_dirty: usize, total: usize) -> bool {
+        if f.moves.is_empty() || n_dirty * 100 >= total.max(1) * 35 {
+            return false;
+        }
+        let budget_us = 1_000_000u64 / u64::from(self.fps.max(1));
+        self.delta_encode_us <= budget_us * 40 / 100
     }
 
     /// True while H.264 runs on a hardware encoder (also while that encoder is being rebuilt).
@@ -436,7 +459,9 @@ impl StreamEncoder {
 
         let out = if !self.delta {
             self.encode_legacy(f, changed, heavy)
-        } else if let Some(out) = self.encode_h264_path(f, changed, heavy, force_key) {
+        } else if let Some(out) =
+            self.encode_h264_path(f, changed, heavy, force_key, self.is_scroll_sharp(f, n_dirty, total))
+        {
             out
         } else if force_key {
             self.needs_key = false;
@@ -488,6 +513,13 @@ impl StreamEncoder {
     fn finish_tick(&mut self, t0: Instant, out: Option<Vec<u8>>, changed: bool, heavy: bool) -> Option<Vec<u8>> {
         self.last.encode_us = t0.elapsed().as_micros() as u64;
         self.last.bytes = out.as_ref().map_or(0, |b| b.len());
+        if self.last.kind == SentKind::Delta {
+            self.delta_encode_us = if self.delta_encode_us == 0 {
+                self.last.encode_us
+            } else {
+                (self.delta_encode_us * 3 + self.last.encode_us) / 4
+            };
+        }
         let motion = heavy || (self.last.kind == SentKind::Delta && self.last.bytes > H264_MOTION_BYTES);
         self.motion_streak = if motion {
             self.motion_streak + 1
@@ -510,7 +542,7 @@ impl StreamEncoder {
         self.last.dirty_blocks = n_dirty;
         let changed = n_dirty > 0 || !f.moves.is_empty();
         let heavy = n_dirty * 4 > total;
-        let out = match self.encode_h264_path(f, changed, heavy, self.needs_key) {
+        let out = match self.encode_h264_path(f, changed, heavy, self.needs_key, false) {
             Some(out) => out,
             None => {
                 self.want_pixels = true;
@@ -527,14 +559,16 @@ impl StreamEncoder {
         changed: bool,
         heavy: bool,
         force_key: bool,
+        scroll_sharp: bool,
     ) -> Option<Option<Vec<u8>>> {
         if self.h264_mode == H264Mode::Off || self.h264_failed {
             return None;
         }
         self.poll_h264();
-        let light = is_light(heavy, self.last.dirty_blocks, self.lowq.len());
+        let light = is_light(heavy, self.last.dirty_blocks, self.lowq.len()) || scroll_sharp;
         if !self.in_h264 {
-            let enter = enters_h264(self.h264_mode, self.eager_h264(), changed, light, self.motion_streak);
+            let enter =
+                !scroll_sharp && enters_h264(self.h264_mode, self.eager_h264(), changed, light, self.motion_streak);
             // Until the encoder is ready, motion keeps going out as JPEG deltas.
             let enc = self.h264.as_mut().filter(|_| enter)?;
             enc.discard_pending();
@@ -777,7 +811,29 @@ mod tests {
         enc.set_preset(2.0, true);
         assert_eq!(enc.h264_bitrate(), 7_464_960);
         enc.set_congestion(1.0);
-        assert_eq!(enc.h264_bitrate(), 2_239_488);
+        assert_eq!(enc.h264_bitrate(), 3_359_232);
+    }
+
+    #[test]
+    fn encoder_tuning_scales_vbv_dynamically_with_fps() {
+        assert_eq!(EncoderTuning::for_preset(60, 3.0), EncoderTuning { quality_vs_speed: 67, vbv_frames: 6 });
+        assert_eq!(EncoderTuning::for_preset(144, 3.0), EncoderTuning { quality_vs_speed: 67, vbv_frames: 14 });
+        assert_eq!(EncoderTuning::for_preset(240, 3.0), EncoderTuning { quality_vs_speed: 67, vbv_frames: 20 });
+        assert_eq!(EncoderTuning::for_preset(120, 1.0), EncoderTuning { quality_vs_speed: 50, vbv_frames: 9 });
+        assert_eq!(EncoderTuning::for_preset(60, 0.5), EncoderTuning { quality_vs_speed: 33, vbv_frames: 3 });
+    }
+
+    #[test]
+    fn scroll_sharp_respects_dynamic_frame_budget() {
+        let mut enc = StreamEncoder::new(1920, 1080, 85, true);
+        let mv = [MoveRect { src_x: 0, src_y: 40, dst_x: 0, dst_y: 0, w: 1920, h: 1040 }];
+        let frame = FrameInput { pixels: &[], stride: 1920, dirty_hint: None, moves: &mv };
+        // At 144 Hz (6944 us budget, 40% = 2777 us): fast delta stays sharp, slow delta falls back to H.264.
+        enc.fps = 144;
+        enc.delta_encode_us = 1500;
+        assert!(enc.is_scroll_sharp(&frame, 100, 2000));
+        enc.delta_encode_us = 4000;
+        assert!(!enc.is_scroll_sharp(&frame, 100, 2000));
     }
 
     #[test]

@@ -48,6 +48,10 @@ pub struct Settings {
     /// means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer_lock: Option<bool>,
+    /// Preferred stream resolution mode (`domain::resolution`: 0 native, 1 auto, 480/720/1080); read it with
+    /// [`Settings::resolution_mode`]. Unset keeps automatic mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution_mode: Option<i32>,
     /// Appearance of the window: dark, light, or unset to follow the system; read it with
     /// [`Settings::appearance`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +114,7 @@ impl Settings {
             update_url: String::new(),
             mic_on_at_start: None,
             pointer_lock: None,
+            resolution_mode: None,
             dark_mode: None,
             accent_color: None,
             last_seen_version: String::new(),
@@ -127,6 +132,12 @@ impl Settings {
     /// the mouse always sends absolute positions, as before the feature.
     pub fn pointer_lock(&self) -> bool {
         self.pointer_lock.unwrap_or(false)
+    }
+
+    /// Preferred stream resolution mode (`domain::resolution`: 0 native, 1 auto, 480/720/1080). Defaults to
+    /// automatic mode when unset.
+    pub fn resolution_mode(&self) -> usize {
+        self.resolution_mode.map(super::resolution::sanitize_mode).unwrap_or(super::resolution::AUTO)
     }
 
     /// Appearance (`Theme.appearance` in the UI): 0 = follow the system (default), 1 = light, 2 = dark.

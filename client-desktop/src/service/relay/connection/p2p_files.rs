@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::domain::file_browser::MSG_BROWSE;
+use crate::domain::mcp::MSG_REMOTE_CLI;
 use crate::service::ui_port::BrowseUpdate;
 
 /// Key prefix of transfers that arrived over the file channel (P2P ones carry none), so a lost channel cancels
@@ -22,10 +23,11 @@ impl Connection {
         self.channels.iter().find(|c| c.partner == target && c.is_up())
     }
 
-    /// The path a transfer to `target` starting now takes: the file channel, else the P2P path, else our relay file
-    /// lane, else the relay socket.
+    /// The path a transfer to `target` starting now takes: the file channel, else the P2P path (or the relay
+    /// file lane first when `OPENDESK_FILE_PREFER_LANE=1`), else the relay socket.
     pub(super) fn file_path_to(&self, target: &str) -> Path {
-        Path::choose(self.channel_to(target).is_some(), self.file_p2p_to(target), self.lane_to(target))
+        let prefer_lane = std::env::var("OPENDESK_FILE_PREFER_LANE").as_deref() == Ok("1");
+        Path::choose(self.channel_to(target).is_some(), self.file_p2p_to(target), self.lane_to(target), prefer_lane)
     }
 
     /// What senders to `target` need to know about its path (`file_transfer::set_route`).
@@ -49,6 +51,18 @@ impl Connection {
     /// [`Connection::routed_now`] for the send right after (routing forgets a transfer at its `end`).
     pub(super) fn file_route_ready(&mut self, target: &str, payload: &FilePayload) -> bool {
         self.routed_now = self.route_file(target, payload);
+        if payload.action == FileAction::Start {
+            if self.routed_now == Path::P2p {
+                let video_active = !self.no_video(target);
+                if let Some(p) = self.links.iter().find(|p| p.partner == target) {
+                    p.set_bulk_video_active(video_active);
+                }
+            }
+            logger::info(
+                "file_transfer",
+                &format!("Route for id={} to {target}: {}", payload.id, self.routed_now.label()),
+            );
+        }
         self.routed_now != Path::Relay
     }
 
@@ -150,6 +164,22 @@ impl Connection {
         }
     }
 
+    /// An E2E remote-CLI message for `target`: direct file channel, else direct P2P path, else E2E-sealed relay.
+    pub(super) fn send_remote_cli(&mut self, target: &str, payload: &[u8]) {
+        let direct = match self.channel_to(target) {
+            Some(c) => c.send(MSG_REMOTE_CLI, payload, None),
+            None => self.direct(target).is_some_and(|p| p.is_direct() && p.send_bulk(MSG_REMOTE_CLI, payload, None)),
+        };
+        if direct {
+            return;
+        }
+        if let Ok(msg) = serde_json::from_slice::<serde_json::Value>(payload)
+            && !self.quiet
+        {
+            self.ctx.send_input(target, InputEvent::RemoteCli { msg });
+        }
+    }
+
     /// A file stream message from `from`'s P2P path.
     pub(super) fn on_bulk(&mut self, from: &str, kind: u8, payload: &[u8]) {
         self.on_direct_file(from, Path::P2p, kind, payload);
@@ -205,6 +235,7 @@ impl Connection {
                 }
             }
             MSG_BROWSE => crate::service::file_browser::on_message(&self.ctx, from, payload),
+            MSG_REMOTE_CLI => crate::service::remote_cli::on_message(&self.ctx, from, payload),
             _ => {}
         }
         match via {

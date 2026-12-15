@@ -90,6 +90,7 @@ pub fn bind(win: &MainWindow, ctx: &Ctx, history: &Arc<History>, settings: &Sett
         win.set_show_whats_new(true);
     }
     callbacks::bind(win, ctx, history);
+    refresh_mcp(win);
     detached::bind(win, ctx);
     window_frame::bind(win);
 
@@ -106,6 +107,40 @@ pub fn bind(win: &MainWindow, ctx: &Ctx, history: &Arc<History>, settings: &Sett
             slint::CloseRequestResponse::HideWindow
         }
     });
+}
+
+/// Refreshes all MCP Settings properties (GUI list, switches, raw JSON and Docs snippet) from `service::mcp`.
+pub(super) fn refresh_mcp(win: &MainWindow) {
+    let snap = crate::service::mcp::snapshot();
+    win.set_mcp_enabled(snap.config.enabled);
+    win.set_mcp_host_accept(snap.config.host_accept_remote_cli);
+    win.set_mcp_host_elevated(snap.config.host_allow_elevated);
+    win.set_mcp_default_policy(snap.config.defaults.policy.index());
+    win.set_mcp_def_cli_exec(snap.config.defaults.capabilities.cli_exec);
+    win.set_mcp_def_cli_elevated(snap.config.defaults.capabilities.cli_elevated);
+    win.set_mcp_def_file_read(snap.config.defaults.capabilities.file_read);
+    win.set_mcp_def_file_write(snap.config.defaults.capabilities.file_write);
+    win.set_mcp_def_screenshot(snap.config.defaults.capabilities.screenshot);
+    let rows: Vec<McpPeerItem> = snap
+        .peers
+        .into_iter()
+        .map(|p| McpPeerItem {
+            desk_id: p.desk_id.into(),
+            display_id: p.display_id.into(),
+            label: p.label.into(),
+            policy: p.policy.index(),
+            session_granted: p.session_granted,
+            cli_exec: p.capabilities.cli_exec,
+            cli_elevated: p.capabilities.cli_elevated,
+            file_read: p.capabilities.file_read,
+            file_write: p.capabilities.file_write,
+            screenshot: p.capabilities.screenshot,
+        })
+        .collect();
+    win.set_mcp_peers(slint::ModelRc::new(slint::VecModel::from(rows)));
+    win.set_mcp_raw_json(snap.raw_json.into());
+    win.set_mcp_exe_path(snap.exe_path.into());
+    win.set_mcp_snippet_json(snap.snippet_json.into());
 }
 
 /// Creates the tray icon. Keep the returned value alive for the lifetime of the app.

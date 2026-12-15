@@ -19,6 +19,7 @@ const HELP: &str = "Usage: opendesk <command>\n\n\
 Commands:\n\
 \x20 status                 Show this device's name, ID, key and relay\n\
 \x20 server [url]           Show or set the relay address (e.g. wss://relay.example.com)\n\
+\x20 mcp                    Run the MCP stdio bridge for local AI agents\n\
 \x20 trust <id>             Accept a host's changed device key\n\
 \x20 stop                   Stop OpenDesk and its watchdog\n\
 \x20 uninstall              Stop OpenDesk and remove autostart entries\n\
@@ -56,6 +57,7 @@ pub fn run_if_requested() {
         }
         "server" => set_server(rest.first().map(|a| a.trim_start_matches('-').to_string())),
         f if f.starts_with("--server=") => set_server(Some(args[0]["--server=".len()..].to_string())),
+        "mcp" => crate::infra::mcp_ipc::run_stdio_bridge(),
         "trust" => trust(rest.first()),
         "stop" | "kill" => stop(),
         "uninstall" => uninstall(),

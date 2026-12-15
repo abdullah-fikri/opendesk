@@ -25,7 +25,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_UI4};
 use windows::core::{GUID, Interface};
 
-use super::{bgra_to_nv12, nal_types, nv12_to_rgba};
+use super::{EncoderTuning, bgra_to_nv12, nal_types, nv12_to_rgba};
 
 type Result<T> = windows::core::Result<T>;
 
@@ -63,27 +63,16 @@ fn var_bool(v: bool) -> VARIANT {
     x
 }
 
-/// `CODECAPI_AVEncCommonQualityVsSpeed`: 0 is fastest, 100 best quality. Encoders map the range onto their
-/// own presets, most in three bands (0-33, 34-66, 67-100), so 33 selects the fastest band there while staying
-/// off the extreme on encoders with a finer scale. Speed wins because a frame that takes longer to encode is
-/// latency added to every frame, and an encoder left on its default preset may trade that latency for quality.
-const QUALITY_VS_SPEED: u32 = 33;
-
-/// VBV buffer, in frames of the target bitrate: caps how far one frame (a key frame above all) can exceed the
-/// per-frame budget, so a keyframe stays at about two frames' worth of bits instead of a burst many times that.
-/// `CODECAPI_AVEncCommonMaxBitRate` is not set: in CBR mode the buffer size is what bounds the peaks.
-const VBV_FRAMES: u32 = 2;
-
-/// False when `OPENDESK_ENCODER_TUNING=0` asks for the encoder settings without [`QUALITY_VS_SPEED`] and the
-/// VBV limit (the behaviour before they existed); read once.
+/// False when `OPENDESK_ENCODER_TUNING=0` asks for the encoder settings without quality-vs-speed and VBV tuning
+/// (the behaviour before they existed); read once.
 fn tuning_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("OPENDESK_ENCODER_TUNING").map(|v| v != "0").unwrap_or(true))
 }
 
-/// VBV buffer size in bits for `bitrate` bits per second at `fps`.
-fn vbv_bits(bitrate: u32, fps: u32) -> u32 {
-    (bitrate as u64 * VBV_FRAMES as u64 / fps.max(1) as u64).min(u32::MAX as u64) as u32
+/// VBV buffer size in bits for `bitrate` bits per second at `fps` with `vbv_frames` frames of headroom.
+fn vbv_bits(bitrate: u32, fps: u32, vbv_frames: u32) -> u32 {
+    (bitrate as u64 * vbv_frames.max(1) as u64 / fps.max(1) as u64).min(u32::MAX as u64) as u32
 }
 
 /// True only when the encoder answers S_OK: the generated `ICodecAPI::IsSupported` wrapper also maps S_FALSE
@@ -96,14 +85,15 @@ fn supports(c: &ICodecAPI, api: &GUID) -> bool {
 /// Applies the tuning settings `c` supports, each one only when `IsSupported` says so; a setting that is
 /// unsupported or rejected is skipped and the encoder runs as without it. Returns a summary for the log and
 /// whether the VBV limit is in place (then it follows bitrate changes).
-fn apply_tuning(c: &ICodecAPI, bitrate: u32, fps: u32) -> (String, bool) {
+fn apply_tuning(c: &ICodecAPI, bitrate: u32, fps: u32, tuning: EncoderTuning) -> (String, bool) {
     let set = |api: &GUID, value: u32| supports(c, api) && unsafe { c.SetValue(api, &var_u32(value)) }.is_ok();
-    let speed = set(&CODECAPI_AVEncCommonQualityVsSpeed, QUALITY_VS_SPEED);
-    let vbv = set(&CODECAPI_AVEncCommonBufferSize, vbv_bits(bitrate, fps));
+    let speed = set(&CODECAPI_AVEncCommonQualityVsSpeed, tuning.quality_vs_speed);
+    let vbv = set(&CODECAPI_AVEncCommonBufferSize, vbv_bits(bitrate, fps, tuning.vbv_frames));
     let (mut applied, mut skipped) = (Vec::new(), Vec::new());
-    for (ok, label) in
-        [(speed, format!("quality-vs-speed {QUALITY_VS_SPEED}")), (vbv, format!("vbv {VBV_FRAMES} frames"))]
-    {
+    for (ok, label) in [
+        (speed, format!("quality-vs-speed {}", tuning.quality_vs_speed)),
+        (vbv, format!("vbv {} frames", tuning.vbv_frames)),
+    ] {
         if ok { applied.push(label) } else { skipped.push(label) }
     }
     let mut summary = format!("tuning: {}", if applied.is_empty() { "none".into() } else { applied.join(", ") });
@@ -235,6 +225,7 @@ pub struct H264Encoder {
     bitrate: u32,
     /// The VBV buffer was set at creation, so it is resized with the bitrate.
     vbv: bool,
+    vbv_frames: u32,
     sequence_header: Vec<u8>,
     nv12: Vec<u8>,
     out_buf: BufferCache,
@@ -263,6 +254,18 @@ impl Drop for H264Encoder {
 impl H264Encoder {
     /// Hardware MFT first (unless `allow_hw` is false), then the Microsoft software encoder.
     pub fn new(width: u32, height: u32, fps: u32, bitrate: u32, allow_hw: bool) -> Result<Self> {
+        Self::new_tuned(width, height, fps, bitrate, allow_hw, EncoderTuning::default())
+    }
+
+    /// Same as [`Self::new`] with explicit quality-vs-speed and VBV tuning.
+    pub fn new_tuned(
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: u32,
+        allow_hw: bool,
+        tuning: EncoderTuning,
+    ) -> Result<Self> {
         ensure_mf()?;
         if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
             return Err(fail());
@@ -271,7 +274,7 @@ impl H264Encoder {
             // Activated one at a time: each activation allocates driver resources, freed only by ShutdownObject.
             for (act, name) in list {
                 let Ok(mft) = (unsafe { act.ActivateObject::<IMFTransform>() }) else { continue };
-                match Self::configure(mft, Some(act.clone()), name, true, width, height, fps, bitrate, None) {
+                match Self::configure(mft, Some(act.clone()), name, true, width, height, fps, bitrate, tuning, None) {
                     Ok(e) => return Ok(e),
                     Err(_) => unsafe {
                         let _ = act.ShutdownObject();
@@ -280,7 +283,18 @@ impl H264Encoder {
             }
         }
         let mft: IMFTransform = unsafe { CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER)? };
-        Self::configure(mft, None, "Microsoft H.264 (software)".into(), false, width, height, fps, bitrate, None)
+        Self::configure(
+            mft,
+            None,
+            "Microsoft H.264 (software)".into(),
+            false,
+            width,
+            height,
+            fps,
+            bitrate,
+            tuning,
+            None,
+        )
     }
 
     /// Hardware encoder that reads D3D11 textures of `device` (the capture device): frames go in with
@@ -294,6 +308,21 @@ impl H264Encoder {
         height: u32,
         fps: u32,
         bitrate: u32,
+    ) -> Result<Self> {
+        Self::new_gpu_tuned(device, src_w, src_h, width, height, fps, bitrate, EncoderTuning::default())
+    }
+
+    /// Same as [`Self::new_gpu`] with explicit quality-vs-speed and VBV tuning.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_gpu_tuned(
+        device: &ID3D11Device,
+        src_w: u32,
+        src_h: u32,
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: u32,
+        tuning: EncoderTuning,
     ) -> Result<Self> {
         ensure_mf()?;
         if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
@@ -318,7 +347,7 @@ impl H264Encoder {
             let Ok(mft) = (unsafe { act.ActivateObject::<IMFTransform>() }) else { continue };
             let aware = unsafe { mft.GetAttributes().and_then(|a| a.GetUINT32(&MF_SA_D3D11_AWARE)) }.unwrap_or(0) != 0;
             let made = if aware {
-                Self::configure(mft, Some(act.clone()), name, true, width, height, fps, bitrate, Some(&manager))
+                Self::configure(mft, Some(act.clone()), name, true, width, height, fps, bitrate, tuning, Some(&manager))
             } else {
                 Err(fail())
             };
@@ -384,6 +413,7 @@ impl H264Encoder {
         h: u32,
         fps: u32,
         bitrate: u32,
+        tuning: EncoderTuning,
         manager: Option<&IMFDXGIDeviceManager>,
     ) -> Result<Self> {
         unsafe {
@@ -415,7 +445,7 @@ impl H264Encoder {
             if let Some(c) = &codec
                 && tuning_enabled()
             {
-                let (summary, applied) = apply_tuning(c, bitrate, fps);
+                let (summary, applied) = apply_tuning(c, bitrate, fps, tuning);
                 vbv = applied;
                 name = format!("{name} ({summary})");
             }
@@ -450,6 +480,7 @@ impl H264Encoder {
                 frame_index: 0,
                 bitrate,
                 vbv,
+                vbv_frames: tuning.vbv_frames,
                 sequence_header,
                 nv12: Vec::new(),
                 out_buf: BufferCache::default(),
@@ -473,7 +504,9 @@ impl H264Encoder {
             self.bitrate = bps;
             if self.vbv {
                 // Encoders that cannot resize it mid-stream keep the old buffer, which is still a bound.
-                let _ = unsafe { c.SetValue(&CODECAPI_AVEncCommonBufferSize, &var_u32(vbv_bits(bps, self.fps))) };
+                let _ = unsafe {
+                    c.SetValue(&CODECAPI_AVEncCommonBufferSize, &var_u32(vbv_bits(bps, self.fps, self.vbv_frames)))
+                };
             }
         }
     }
@@ -1238,9 +1271,10 @@ mod tests {
 
     #[test]
     fn vbv_is_two_frames_of_the_target_bitrate() {
-        assert_eq!(vbv_bits(6_000_000, 60), 200_000);
-        assert_eq!(vbv_bits(10_000_000, 0), 20_000_000, "fps 0 must not divide by zero");
-        assert_eq!(vbv_bits(u32::MAX, 1), u32::MAX, "saturates instead of wrapping");
+        assert_eq!(vbv_bits(6_000_000, 60, 2), 200_000);
+        assert_eq!(vbv_bits(6_000_000, 60, 6), 600_000);
+        assert_eq!(vbv_bits(10_000_000, 0, 2), 20_000_000, "fps 0 must not divide by zero");
+        assert_eq!(vbv_bits(u32::MAX, 1, 2), u32::MAX, "saturates instead of wrapping");
     }
 
     #[test]

@@ -13,12 +13,14 @@ use crate::infra::logger;
 struct State {
     /// Live [`Awake`] guards.
     awake: usize,
+    /// Live [`HighResTimer`] guards.
+    timer: usize,
     /// Throttling may be requested (the relay connection runs in this process).
     armed: bool,
     throttled: bool,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { awake: 0, armed: false, throttled: false });
+static STATE: Mutex<State> = Mutex::new(State { awake: 0, timer: 0, armed: false, throttled: false });
 
 /// Keeps the process out of power throttling while alive.
 pub struct Awake(());
@@ -36,6 +38,30 @@ impl Drop for Awake {
         let mut s = STATE.lock();
         s.awake -= 1;
         apply(&mut s);
+    }
+}
+
+/// Keeps the OS sleep timer at 1 ms resolution while alive (Windows `timeBeginPeriod(1)`).
+pub struct HighResTimer(());
+
+/// Requests 1 ms sleep granularity until the guard drops; ref-counted so overlapping transfers stay accurate
+/// without raising idle power draw once finished.
+pub fn high_res_timer() -> HighResTimer {
+    let mut s = STATE.lock();
+    if s.timer == 0 {
+        sys::set_high_res_timer(true);
+    }
+    s.timer += 1;
+    HighResTimer(())
+}
+
+impl Drop for HighResTimer {
+    fn drop(&mut self) {
+        let mut s = STATE.lock();
+        s.timer -= 1;
+        if s.timer == 0 {
+            sys::set_high_res_timer(false);
+        }
     }
 }
 
@@ -154,6 +180,23 @@ mod sys {
         fn AvRevertMmThreadCharacteristics(handle: *mut c_void) -> i32;
     }
 
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(u_period: u32) -> u32;
+        fn timeEndPeriod(u_period: u32) -> u32;
+    }
+
+    pub fn set_high_res_timer(on: bool) {
+        // SAFETY: paired 1 ms timer period calls tracked by the process-wide counter in `STATE`.
+        unsafe {
+            if on {
+                timeBeginPeriod(1);
+            } else {
+                timeEndPeriod(1);
+            }
+        }
+    }
+
     /// Null when the thread is not registered.
     pub struct MmcssHandle(pub *mut c_void);
 
@@ -194,6 +237,8 @@ mod sys {
     }
 
     pub fn mmcss_leave(_handle: &MmcssHandle) {}
+
+    pub fn set_high_res_timer(_on: bool) {}
 }
 
 #[cfg(all(test, windows))]

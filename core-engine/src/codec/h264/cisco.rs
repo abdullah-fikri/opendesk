@@ -13,7 +13,7 @@ use openh264::encoder::{BitRate, Encoder, EncoderConfig, FrameRate, FrameType, R
 use openh264::formats::YUVSource;
 use openh264_sys2::{ENCODER_OPTION_BITRATE, SBitrateInfo, SPATIAL_LAYER_ALL};
 
-use super::{bgra_to_nv12, i420_to_rgba};
+use super::{EncoderTuning, bgra_to_nv12, i420_to_rgba};
 
 /// Codec error (library missing, rejected or failing).
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -138,6 +138,18 @@ impl H264Encoder {
             nv12: Vec::new(),
             i420: Vec::new(),
         })
+    }
+
+    /// Same as [`Self::new`]; OpenH264 uses screen-content mode directly and ignores Media Foundation tuning.
+    pub fn new_tuned(
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: u32,
+        allow_hw: bool,
+        _tuning: EncoderTuning,
+    ) -> Result<Self> {
+        Self::new(width, height, fps, bitrate, allow_hw)
     }
 
     /// Screen-content, constant-bitrate encoder; it initializes itself on the first frame.

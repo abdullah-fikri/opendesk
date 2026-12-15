@@ -151,3 +151,18 @@ export struct SecurityItem {
     enrolled_at: string,    // local date and time, "" while not enrolled
     online: bool,
 }
+
+// ---- Settings, all editions: AI Agents / MCP permissions (mcp.json + live session grants) ----
+
+export struct McpPeerItem {
+    desk_id: string,        // clean 9-digit desk ID (callback key)
+    display_id: string,     // formatted desk ID ("828 276 516")
+    label: string,          // device name or alias
+    policy: int,            // 0 = ask, 1 = always_allow, 2 = deny
+    session_granted: bool,  // active "Allow this session" grant in memory
+    cli_exec: bool,
+    cli_elevated: bool,
+    file_read: bool,
+    file_write: bool,
+    screenshot: bool,
+}

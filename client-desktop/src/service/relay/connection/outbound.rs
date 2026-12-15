@@ -39,6 +39,7 @@ impl Connection {
                 Outgoing::MonitorFrame(frame) => self.monitor_pending = Some(frame),
                 Outgoing::Audio(packet) => self.send_audio(socket, partner, packet),
                 Outgoing::Browse { target, payload } => self.send_browse(&target, &payload),
+                Outgoing::RemoteCli { target, payload } => self.send_remote_cli(&target, &payload),
                 Outgoing::File { message: ClientMessage::RelayFile { target_clean, payload }, status, mark }
                     if self.file_route_ready(&target_clean, &payload) =>
                 {

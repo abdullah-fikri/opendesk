@@ -32,4 +32,6 @@ pub enum Outgoing {
     Audio(Vec<u8>),
     /// A file browser message (`domain::file_browser`) for `target`; only over a direct path, never the relay.
     Browse { target: String, payload: Vec<u8> },
+    /// An E2E remote-CLI message (`domain::mcp::RemoteCliMsg`) for `target` (direct path, else E2E-sealed relay).
+    RemoteCli { target: String, payload: Vec<u8> },
 }

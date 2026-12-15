@@ -49,7 +49,7 @@ impl Performance {
         match self {
             Self::Low => 0.5,
             Self::Medium => 1.0,
-            Self::High => 2.0,
+            Self::High => 3.0,
         }
     }
 
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn presets_scale_bitrate_and_mode() {
         let factors: Vec<f32> = Performance::ALL.iter().map(|p| p.bitrate_factor()).collect();
-        assert_eq!(factors, [0.5, 1.0, 2.0]);
+        assert_eq!(factors, [0.5, 1.0, 3.0]);
         assert!(Performance::High.prefers_h264() && !Performance::Medium.prefers_h264());
         assert_eq!(Performance::default(), Performance::Medium);
     }

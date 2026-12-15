@@ -9,7 +9,7 @@ import "fonts/Inter-SemiBold.ttf";
 import "fonts/Inter-Bold.ttf";
 import "fonts/JetBrainsMono-Regular.ttf";
 import "fonts/JetBrainsMono-Medium.ttf";
-import { HistoryItem, HostItem, SessionView, MonitorItem, MonitorTile, MonitorPick, SecurityItem, TransferItem, FileRow, PlaceItem, CommunityItem, GroupItem, GroupPick, MemberPick } from "types.slint";
+import { HistoryItem, HostItem, SessionView, MonitorItem, MonitorTile, MonitorPick, SecurityItem, TransferItem, FileRow, PlaceItem, CommunityItem, GroupItem, GroupPick, MemberPick, McpPeerItem } from "types.slint";
 import { NameSheet, ConfirmSheet, GroupPickerSheet } from "dialogs/community_sheets.slint";
 import { HeaderBar } from "views/header_bar.slint";
 import { DashboardView } from "views/dashboard.slint";
@@ -22,12 +22,13 @@ import { FileBrowser } from "views/file_browser.slint";
 import { ServerSettingsModal } from "dialogs/server_settings_dialog.slint";
 import { RenameDeviceModal } from "dialogs/rename_device_dialog.slint";
 import { DeleteConfirmModal } from "dialogs/delete_confirm_dialog.slint";
+import { McpPermissionModal } from "dialogs/mcp_permission_dialog.slint";
 import { WhatsNewModal } from "dialogs/whats_new_dialog.slint";
 import { ViewerWindow } from "viewer_window.slint";
 import { Theme, Brand } from "theme.slint";
 import { WindowFrame, WindowControls, ResizeEdges } from "components/window_frame.slint";
 
-export { HistoryItem, HostItem, SessionView, MonitorItem, MonitorTile, MonitorPick, SecurityItem, TransferItem, FileRow, PlaceItem, CommunityItem, GroupItem, GroupPick, MemberPick }
+export { HistoryItem, HostItem, SessionView, MonitorItem, MonitorTile, MonitorPick, SecurityItem, TransferItem, FileRow, PlaceItem, CommunityItem, GroupItem, GroupPick, MemberPick, McpPeerItem }
 // Rust sets the appearance at start and implements the window buttons, move and resize.
 export { Theme, Brand, WindowFrame, ViewerWindow }
 
@@ -135,6 +136,47 @@ export component MainWindow inherits Window {
     // Settings › This device › Mouse › Pointer lock (config.json `pointer_lock`).
     in property <bool> pointer_lock: false;
     callback save_pointer_lock(bool);
+
+    // ---- Settings › AI Agents (MCP) (all editions) ----
+    in property <bool> mcp_enabled: true;
+    in property <bool> mcp_host_accept: true;
+    in property <bool> mcp_host_elevated: true;
+    in property <int> mcp_default_policy: 0;
+    in property <bool> mcp_def_cli_exec: true;
+    in property <bool> mcp_def_cli_elevated: true;
+    in property <bool> mcp_def_file_read: true;
+    in property <bool> mcp_def_file_write: true;
+    in property <bool> mcp_def_screenshot: true;
+    in property <[McpPeerItem]> mcp_peers: [];
+    in-out property <string> mcp_raw_json: "";
+    in property <string> mcp_json_error: "";
+    in property <bool> mcp_json_saved: false;
+    in property <string> mcp_exe_path: "";
+    in property <string> mcp_snippet_json: "";
+    callback mcp_save_globals(bool, bool, bool, int);
+    callback mcp_save_default_caps(bool, bool, bool, bool, bool);
+    callback mcp_upsert_peer(string, string, int, bool, bool, bool, bool, bool);
+    callback mcp_remove_peer(string);
+    callback mcp_revoke_session(string);
+    callback mcp_save_raw_json(string);
+    callback mcp_reload();
+    callback mcp_copy_text(string);
+
+    // ---- MCP interactive permission dialog ----
+    in-out property <bool> show_mcp_prompt: false;
+    in property <int> mcp_prompt_id: 0;
+    in property <string> mcp_prompt_client: "AI Agent";
+    in property <string> mcp_prompt_target_id: "";
+    in property <string> mcp_prompt_target_label: "";
+    in property <string> mcp_prompt_tool: "";
+    in property <string> mcp_prompt_summary: "";
+    in property <bool> mcp_prompt_elevated: true;
+    in-out property <bool> mcp_prompt_cli_exec: true;
+    in-out property <bool> mcp_prompt_cli_elevated: true;
+    in-out property <bool> mcp_prompt_file_read: true;
+    in-out property <bool> mcp_prompt_file_write: true;
+    in-out property <bool> mcp_prompt_screenshot: true;
+    callback mcp_prompt_respond(int, int, bool, bool, bool, bool, bool);
 
     // ---- Dialogs (UI-owned) ----
     in-out property <bool> show_settings: false;
@@ -381,12 +423,15 @@ export component MainWindow inherits Window {
     // The monitor wall in full screen shows nothing but the screens.
     property <bool> wall_fullscreen: is_admin && monitor_open && !settings_open && sessions.length == 0 && root.full-screen;
 
-    function open_admin_settings() {
+    function open_settings_view() {
         root.monitor_open = false;
-        root.close_monitor();
+        if (root.is_admin) {
+            root.close_monitor();
+            root.security_refresh();
+        }
         root.settings_page = 5;
         root.settings_open = true;
-        root.security_refresh();
+        root.mcp_reload();
     }
 
     VerticalLayout {
@@ -395,7 +440,7 @@ export component MainWindow inherits Window {
 
         // Hosting: a top bar with the hosting controls above the hosting panel. Wrapped in a fixed-height
         // Rectangle: the bar adapts to its own width, which must not feed back into the window's layout.
-        if sessions.length == 0 && hosting && !(is_admin && (monitor_open || settings_open)): Rectangle {
+        if sessions.length == 0 && hosting && !(settings_open || (is_admin && monitor_open)): Rectangle {
             height: 52px;
             min-width: 0px;
             max-width: 100000px;
@@ -474,11 +519,7 @@ export component MainWindow inherits Window {
                 save_appearance(a) => { root.save_appearance(a); }
                 settings_shown: root.show_settings;
                 open_settings => {
-                    if (root.is_admin) {
-                        root.open_admin_settings();
-                    } else {
-                        root.show_settings = !root.show_settings;
-                    }
+                    root.show_settings = !root.show_settings;
                 }
                 search_text <=> root.list_search;
                 filter_query: root.list_query;
@@ -532,7 +573,8 @@ export component MainWindow inherits Window {
             background: Theme.bg;
             clip: true;
 
-            if is_admin && settings_open: SettingsView {
+            if settings_open: SettingsView {
+                is_admin: root.is_admin;
                 page <=> root.settings_page;
                 gateway_url <=> root.gateway_url;
                 performance: root.performance;
@@ -572,6 +614,29 @@ export component MainWindow inherits Window {
                 open_name_sheet(k, t, n, i, c) => { root.open_name_sheet(k, t, n, i, c); }
                 prompt_confirm(k, t, ti, b) => { root.prompt_confirm(k, t, ti, b); }
                 set_group_member(g, d, m) => { root.set_group_member(g, d, m); }
+                mcp_enabled: root.mcp_enabled;
+                mcp_host_accept: root.mcp_host_accept;
+                mcp_host_elevated: root.mcp_host_elevated;
+                mcp_default_policy: root.mcp_default_policy;
+                mcp_def_cli_exec: root.mcp_def_cli_exec;
+                mcp_def_cli_elevated: root.mcp_def_cli_elevated;
+                mcp_def_file_read: root.mcp_def_file_read;
+                mcp_def_file_write: root.mcp_def_file_write;
+                mcp_def_screenshot: root.mcp_def_screenshot;
+                mcp_peers: root.mcp_peers;
+                mcp_raw_json <=> root.mcp_raw_json;
+                mcp_json_error: root.mcp_json_error;
+                mcp_json_saved: root.mcp_json_saved;
+                mcp_exe_path: root.mcp_exe_path;
+                mcp_snippet_json: root.mcp_snippet_json;
+                mcp_save_globals(e, ha, he, dp) => { root.mcp_save_globals(e, ha, he, dp); }
+                mcp_save_default_caps(ce, cel, fr, fw, sc) => { root.mcp_save_default_caps(ce, cel, fr, fw, sc); }
+                mcp_upsert_peer(id, lbl, pol, ce, cel, fr, fw, sc) => { root.mcp_upsert_peer(id, lbl, pol, ce, cel, fr, fw, sc); }
+                mcp_remove_peer(id) => { root.mcp_remove_peer(id); }
+                mcp_revoke_session(id) => { root.mcp_revoke_session(id); }
+                mcp_save_raw_json(raw) => { root.mcp_save_raw_json(raw); }
+                mcp_reload => { root.mcp_reload(); }
+                mcp_copy_text(t) => { root.mcp_copy_text(t); }
             }
 
             if is_admin && monitor_open && !settings_open: MonitorWallView {
@@ -603,7 +668,7 @@ export component MainWindow inherits Window {
                 toggle_host(id) => { root.monitor_toggle_host(id); }
             }
 
-            if !(is_admin && (monitor_open || settings_open)) && !hosting: DashboardView {
+            if !settings_open && !(is_admin && monitor_open) && !hosting: DashboardView {
                 local_desk_id: root.local_desk_id;
                 host_notice: root.host_notice;
                 is_relay_online: root.is_relay_online;
@@ -621,13 +686,9 @@ export component MainWindow inherits Window {
                 view_mode <=> root.dashboard_view_mode;
                 status_text: root.status_text;
                 save_appearance(a) => { root.save_appearance(a); }
-                settings_shown: root.show_settings;
+                settings_shown: root.settings_open;
                 open_settings => {
-                    if (root.is_admin) {
-                        root.open_admin_settings();
-                    } else {
-                        root.show_settings = !root.show_settings;
-                    }
+                    root.open_settings_view();
                 }
                 search_text <=> root.list_search;
                 filter_query: root.list_query;
@@ -677,7 +738,7 @@ export component MainWindow inherits Window {
                 }
             }
 
-            if !(is_admin && (monitor_open || settings_open)) && hosting: HostActiveView {
+            if !(settings_open || (is_admin && monitor_open)) && hosting: HostActiveView {
                 active_partner_id: root.hosting_partner;
                 is_mic_muted: root.hosting_mic_muted;
                 toggle_mic => { root.hosting_toggle_mic(); }
@@ -777,6 +838,25 @@ export component MainWindow inherits Window {
         delete_target_label: root.delete_target_label;
         show_delete_modal <=> root.show_delete_modal;
         confirm_delete(id) => { root.delete_history(id); }
+    }
+
+    if show_mcp_prompt: McpPermissionModal {
+        show_modal <=> root.show_mcp_prompt;
+        request_id: root.mcp_prompt_id;
+        client_name: root.mcp_prompt_client;
+        target_id: root.mcp_prompt_target_id;
+        target_label: root.mcp_prompt_target_label;
+        tool_name: root.mcp_prompt_tool;
+        action_summary: root.mcp_prompt_summary;
+        elevated: root.mcp_prompt_elevated;
+        cap_cli_exec <=> root.mcp_prompt_cli_exec;
+        cap_cli_elevated <=> root.mcp_prompt_cli_elevated;
+        cap_file_read <=> root.mcp_prompt_file_read;
+        cap_file_write <=> root.mcp_prompt_file_write;
+        cap_screenshot <=> root.mcp_prompt_screenshot;
+        respond(rid, dec, ce, cel, fr, fw, sc) => {
+            root.mcp_prompt_respond(rid, dec, ce, cel, fr, fw, sc);
+        }
     }
 
     if is_admin && name_sheet_kind != 0: NameSheet {

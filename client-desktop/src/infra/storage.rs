@@ -12,11 +12,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::domain::history::HistoryRecord;
+use crate::domain::mcp::McpConfig;
 use crate::domain::settings::Settings;
 use crate::infra::{device, logger};
 
 const SETTINGS_FILE: &str = "config.json";
 const HISTORY_FILE: &str = "history.json";
+const MCP_CONFIG_FILE: &str = "mcp.json";
+const MCP_IPC_FILE: &str = "mcp.ipc";
 
 /// Development instance (`OPENDESK_DEV=1`, e.g. `cargo run`): runs beside an installed OpenDesk with its own
 /// config folder (so its own desk ID, settings and history), its own single-instance lock, and without the
@@ -151,6 +154,38 @@ pub fn load_history() -> Vec<HistoryRecord> {
 /// Writes the connection history to disk.
 pub fn save_history(list: &[HistoryRecord]) {
     write_json(HISTORY_FILE, list);
+}
+
+/// Path to `mcp.json` in the config folder.
+pub fn mcp_config_path() -> PathBuf {
+    app_dir().join(MCP_CONFIG_FILE)
+}
+
+/// Path to `mcp.ipc` (local loopback port + bearer token for the `opendesk mcp` bridge).
+pub fn mcp_ipc_path() -> PathBuf {
+    app_dir().join(MCP_IPC_FILE)
+}
+
+/// Loads `mcp.json`, returning defaults when missing or invalid.
+pub fn load_mcp_config() -> McpConfig {
+    let Ok(raw) = fs::read_to_string(mcp_config_path()) else {
+        return McpConfig::default();
+    };
+    match McpConfig::parse_json(&raw) {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            logger::warn("storage", &format!("Ignoring unreadable {MCP_CONFIG_FILE}: {e}"));
+            McpConfig::default()
+        }
+    }
+}
+
+/// Validates and atomically writes `mcp.json`.
+pub fn save_mcp_config(cfg: &McpConfig) -> Result<(), String> {
+    let mut clean = cfg.clone();
+    clean.validate()?;
+    let data = clean.to_pretty_json();
+    write_atomic(&mcp_config_path(), data.as_bytes()).map_err(|e| format!("Could not write {MCP_CONFIG_FILE}: {e}"))
 }
 
 #[cfg(test)]

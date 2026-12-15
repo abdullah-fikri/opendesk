@@ -377,6 +377,9 @@ impl Connection {
         if let InputEvent::Browse { msg } = event {
             return crate::service::file_browser::on_event(ctx, &sender, msg);
         }
+        if let InputEvent::RemoteCli { msg } = event {
+            return crate::service::remote_cli::on_event(ctx, &sender, msg);
+        }
         let viewed = match from {
             Some(id) => ctx.viewers.get(id),
             None if !ctx.is_hosting() => ctx.viewers.single(),

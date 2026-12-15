@@ -7,8 +7,9 @@
 //   client-desktop/docs/features/voice.md) and Mouse (pointer lock, `mouse-relative` in docs/protocol.md).
 // In a narrow window the sidebar shows the tiles only.
 
-import { SecurityItem, CommunityItem, GroupItem, MemberPick } from "../../types.slint";
+import { SecurityItem, CommunityItem, GroupItem, MemberPick, McpPeerItem } from "../../types.slint";
 import { CommunitiesPane } from "communities_pane.slint";
+import { McpPane } from "mcp_pane.slint";
 import { Theme, Brand } from "../../theme.slint";
 import { Glyph } from "../../components/glyph.slint";
 import { AppTile } from "../../components/app_tile.slint";
@@ -238,8 +239,9 @@ component AccentDot inherits Rectangle {
 }
 
 export component SettingsView inherits Rectangle {
-    // 0 = Security, 1 = Server, 2 = Audio, 3 = Mouse, 4 = Communities, 5 = Appearance.
+    // 0 = Security, 1 = Server, 2 = Audio, 3 = Mouse, 4 = Communities, 5 = Appearance, 6 = AI Agents (MCP).
     in-out property <int> page: 5;
+    in property <bool> is_admin: false;
     // Server pane: the relay address and the viewer performance preset (0 = Low, 1 = Medium, 2 = High).
     in-out property <string> gateway_url: "";
     in property <int> performance: 1;
@@ -278,6 +280,31 @@ export component SettingsView inherits Rectangle {
     callback prompt_confirm(string, string, string, string);
     callback set_group_member(string, string, bool);
 
+    // AI Agents (MCP) pane (page 6, all editions); see mcp_pane.slint.
+    in property <bool> mcp_enabled: true;
+    in property <bool> mcp_host_accept: true;
+    in property <bool> mcp_host_elevated: true;
+    in property <int> mcp_default_policy: 0;
+    in property <bool> mcp_def_cli_exec: true;
+    in property <bool> mcp_def_cli_elevated: true;
+    in property <bool> mcp_def_file_read: true;
+    in property <bool> mcp_def_file_write: true;
+    in property <bool> mcp_def_screenshot: true;
+    in property <[McpPeerItem]> mcp_peers: [];
+    in-out property <string> mcp_raw_json: "";
+    in property <string> mcp_json_error: "";
+    in property <bool> mcp_json_saved: false;
+    in property <string> mcp_exe_path: "";
+    in property <string> mcp_snippet_json: "";
+    callback mcp_save_globals(bool, bool, bool, int);
+    callback mcp_save_default_caps(bool, bool, bool, bool, bool);
+    callback mcp_upsert_peer(string, string, int, bool, bool, bool, bool, bool);
+    callback mcp_remove_peer(string);
+    callback mcp_revoke_session(string);
+    callback mcp_save_raw_json(string);
+    callback mcp_reload();
+    callback mcp_copy_text(string);
+
     callback close();
     callback refresh();
     callback set_enabled(bool);
@@ -308,6 +335,9 @@ export component SettingsView inherits Rectangle {
         }
         if (p == 4) {
             root.manage_changed();
+        }
+        if (p == 6) {
+            root.mcp_reload();
         }
     }
 
@@ -379,10 +409,11 @@ export component SettingsView inherits Rectangle {
                 NavItem { compact: root.compact; tile: "server"; label: "Server"; active: root.page == 1; clicked => { root.go(1); } }
                 NavItem { compact: root.compact; tile: "audio"; label: "Audio"; active: root.page == 2; clicked => { root.go(2); } }
                 NavItem { compact: root.compact; tile: "mouse"; label: "Mouse"; active: root.page == 3; clicked => { root.go(3); } }
-                Rectangle { height: 18px; }
-                if !root.compact: GroupLabel { text: "Relay"; height: 19px; x: 10px; }
-                NavItem { compact: root.compact; tile: "security"; label: "Security"; active: root.page == 0; clicked => { root.go(0); } }
-                NavItem { compact: root.compact; tile: "community"; label: "Communities"; count: root.communities.length > 0 ? root.communities.length : ""; active: root.page == 4; clicked => { root.go(4); } }
+                NavItem { compact: root.compact; tile: "key"; label: "AI Agents (MCP)"; active: root.page == 6; clicked => { root.go(6); } }
+                if root.is_admin: Rectangle { height: 18px; }
+                if root.is_admin && !root.compact: GroupLabel { text: "Relay"; height: 19px; x: 10px; }
+                if root.is_admin: NavItem { compact: root.compact; tile: "security"; label: "Security"; active: root.page == 0; clicked => { root.go(0); } }
+                if root.is_admin: NavItem { compact: root.compact; tile: "community"; label: "Communities"; count: root.communities.length > 0 ? root.communities.length : ""; active: root.page == 4; clicked => { root.go(4); } }
 
                 Rectangle { vertical-stretch: 1; }
             }
@@ -436,7 +467,7 @@ export component SettingsView inherits Rectangle {
                             spacing: 4px;
                             Text {
                                 text: root.page == 5 ? "Appearance" : root.page == 0 ? "Security" : root.page == 1 ? "Server" : root.page == 2 ? "Audio"
-                                    : root.page == 4 ? "Communities" : "Mouse";
+                                    : root.page == 4 ? "Communities" : root.page == 6 ? "AI Agents (MCP)" : "Mouse";
                                 color: Theme.text;
                                 font-size: 26px;
                                 font-weight: 700;
@@ -448,6 +479,7 @@ export component SettingsView inherits Rectangle {
                                     : root.page == 1 ? "The relay this computer uses and how sessions look from here."
                                     : root.page == 2 ? "Your microphone in sessions on this computer."
                                     : root.page == 4 ? "Sort devices into communities and groups, shared with every administrator."
+                                    : root.page == 6 ? "Manage local MCP access, per-device permissions, raw JSON config, and quick setup docs."
                                     : "How the mouse behaves when you control another device.";
                                 color: Theme.text-2;
                                 font-size: 13px;
@@ -508,8 +540,35 @@ export component SettingsView inherits Rectangle {
                             }
                         }
 
+                        // ================= AI Agents (MCP)
+                        if root.page == 6: McpPane {
+                            enabled: root.mcp_enabled;
+                            host_accept: root.mcp_host_accept;
+                            host_elevated: root.mcp_host_elevated;
+                            default_policy: root.mcp_default_policy;
+                            def_cli_exec: root.mcp_def_cli_exec;
+                            def_cli_elevated: root.mcp_def_cli_elevated;
+                            def_file_read: root.mcp_def_file_read;
+                            def_file_write: root.mcp_def_file_write;
+                            def_screenshot: root.mcp_def_screenshot;
+                            peers: root.mcp_peers;
+                            raw_json <=> root.mcp_raw_json;
+                            json_error: root.mcp_json_error;
+                            json_saved: root.mcp_json_saved;
+                            exe_path: root.mcp_exe_path;
+                            snippet_json: root.mcp_snippet_json;
+                            save_globals(e, ha, he, dp) => { root.mcp_save_globals(e, ha, he, dp); }
+                            save_default_caps(ce, cel, fr, fw, sc) => { root.mcp_save_default_caps(ce, cel, fr, fw, sc); }
+                            upsert_peer(id, lbl, pol, ce, cel, fr, fw, sc) => { root.mcp_upsert_peer(id, lbl, pol, ce, cel, fr, fw, sc); }
+                            remove_peer(id) => { root.mcp_remove_peer(id); }
+                            revoke_session(id) => { root.mcp_revoke_session(id); }
+                            save_raw_json(raw) => { root.mcp_save_raw_json(raw); }
+                            reload_mcp => { root.mcp_reload(); }
+                            copy_text(t) => { root.mcp_copy_text(t); }
+                        }
+
                         // ================= Communities
-                        if root.page == 4: CommunitiesPane {
+                        if root.is_admin && root.page == 4: CommunitiesPane {
                             supported: root.communities_supported;
                             communities: root.communities;
                             groups: root.manage_groups;
