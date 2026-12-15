@@ -5,6 +5,28 @@ truth is `VERSION`. The release workflow copies the section of the tagged versio
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-15
+
+### Highlights
+- Built-in local MCP (Model Context Protocol) bridge in every desktop edition so local AI agents (Antigravity, Claude Code, Cursor, or others) can run remote shell, file, and screenshot tools over existing Noise_XX end-to-end encrypted sessions.
+- Much faster file transfers over P2P/Double-NAT links by eliminating Windows 15.6 ms timer stalls, relaxing bulk-only LEDBAT congestion targets, and raising P2P in-flight buffers.
+- Sharper remote scrolling at dynamic refresh rates (no hardcoded 60 FPS cap) with higher High-preset H.264 quality/bitrate and persistent Native resolution across sessions.
+
+### Added
+- Desktop: `opendesk mcp` stdio bridge with authenticated loopback IPC (`mcp.ipc`, 256-bit token) exposing `list_hosts`, `exec_command`, `list_dir`, `read_file`, `write_file`, and `screenshot` over end-to-end encrypted `MSG_REMOTE_CLI` channels (no relay server changes required).
+- Desktop: interactive MCP permission dialog (`Deny`, `Allow Once`, `Allow This Session`, `Always Allow` bound to the host's pinned E2E key) with granular capability toggles (`Shell CLI`, `Administrator`, `Read Files`, `Write Files`, `Screenshot`).
+- Desktop: Settings › AI Agents (MCP) page in all desktop editions with GUI per-device management, a validated Raw JSON editor for `mcp.json`, and an in-app Docs sub-page with copy-ready setup JSON and configuration reference.
+- Desktop: `OPENDESK_FILE_PREFER_LANE=1` environment toggle to prefer the relay file lane over UDP P2P when direct TCP is unavailable.
+
+### Changed
+- Desktop: `Performance::High` raises H.264 bitrate scaling (`3.0x`, up to 24 Mbps), encoder quality (`quality_vs_speed = 67`), and dynamic FPS-scaled VBV buffering, while preserving lossless `MoveRect` scrolling whenever newly dirty area and live frame-budget encode time stay low.
+- Desktop: selected viewer resolution mode (including Native) is now persisted in `config.json` across restarts.
+- Desktop: P2P bulk file transfers request a 1 ms Windows high-resolution timer (`timeBeginPeriod(1)`) while active, use an 80 ms LEDBAT delay target in files-only sessions (25 ms alongside video), raise `MIN_WINDOW` / `INITIAL_WINDOW` / `MIN_RTO`, and expand P2P in-flight buffering to 4 MB.
+
+### Fixed
+- Desktop: fixed severe P2P file transfer slowdowns and excessive retransmits on Double-NAT / WAN links during files-only transfers.
+- Desktop: fixed brief text/UI blur while scrolling on High quality / Native resolution before idle refine settled.
+
 ## [1.7.0] - 2026-12-01
 
 ### Highlights
