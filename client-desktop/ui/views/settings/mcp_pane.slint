@@ -1,0 +1,695 @@
+// AI Agents (MCP) settings pane (page 6 in SettingsView, available in all editions).
+// Supports GUI permission management per remote device, a Raw JSON editor for `mcp.json`, and an in-app
+// Docs sub-page with copy-ready configuration snippets.
+
+import { McpPeerItem } from "../../types.slint";
+import { Theme } from "../../theme.slint";
+import { Glyph } from "../../components/glyph.slint";
+import { Btn, Seg, SegWrap, Switch, Card } from "../../components/controls.slint";
+
+// Toggle pill for one granular capability on a peer card or inside dialogs.
+component CapPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> warn: false;
+    callback toggled();
+
+    height: 24px;
+    min-width: txt.preferred-width + 16px;
+    border-radius: 6px;
+    background: root.active ? (root.warn ? Theme.amber-soft : Theme.accent-soft) : Theme.field;
+    border-width: 1px;
+    border-color: root.active ? (root.warn ? Theme.amber : Theme.accent-line) : transparent;
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+    txt := Text {
+        text: root.label;
+        color: root.active ? (root.warn ? Theme.amber : Theme.accent) : Theme.text-2;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Single row inside a settings Card matching settings_view.slint.
+component McpRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> first: true;
+    min-height: self.description == "" ? 50px : 60px;
+
+    if !root.first: Rectangle {
+        x: 16px;
+        y: 0;
+        width: root.width - 16px;
+        height: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.text-2;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+component SmallField inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> mono: false;
+    callback accepted(string);
+
+    height: 30px;
+    border-radius: 7px;
+    background: inp.has-focus ? Theme.field-focus : Theme.inp;
+    border-width: 1px;
+    border-color: inp.has-focus ? Theme.card-hover-edge : Theme.card-edge;
+
+    if root.text == "": Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.text-3;
+        font-size: 12.5px;
+        font-family: root.mono ? Theme.mono : "";
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    inp := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: 12.5px;
+        font-family: root.mono ? Theme.mono : "";
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+export component McpPane inherits VerticalLayout {
+    in property <bool> enabled: true;
+    in property <bool> host_accept: true;
+    in property <bool> host_elevated: true;
+    in property <int> default_policy: 0;
+    in property <bool> def_cli_exec: true;
+    in property <bool> def_cli_elevated: true;
+    in property <bool> def_file_read: true;
+    in property <bool> def_file_write: true;
+    in property <bool> def_screenshot: true;
+    in property <[McpPeerItem]> peers: [];
+    in-out property <string> raw_json: "";
+    in property <string> json_error: "";
+    in property <bool> json_saved: false;
+    in property <string> exe_path: "";
+    in property <string> snippet_json: "";
+
+    callback save_globals(bool, bool, bool, int);
+    callback save_default_caps(bool, bool, bool, bool, bool);
+    // (desk_id, label, policy, cli_exec, cli_elevated, file_read, file_write, screenshot)
+    callback upsert_peer(string, string, int, bool, bool, bool, bool, bool);
+    callback remove_peer(string);
+    callback revoke_session(string);
+    callback save_raw_json(string);
+    callback reload_mcp();
+    callback copy_text(string);
+
+    // 0 = GUI, 1 = Raw JSON, 2 = Docs sub-page.
+    in-out property <int> view_mode: 0;
+    property <string> new_id: "";
+    property <string> new_label: "";
+    property <int> new_policy: 1;
+    property <bool> copied: false;
+
+    spacing: 16px;
+
+    // ---- Mode bar: GUI/Raw JSON switcher + Docs button ----
+    HorizontalLayout {
+        spacing: 8px;
+        if root.view_mode == 2: Btn {
+            kind: "ghost";
+            icon: "chevron-left";
+            label: "Back to Settings";
+            clicked => { root.view_mode = 0; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.view_mode != 2: SegWrap {
+            Seg {
+                label: "GUI";
+                selected: root.view_mode == 0;
+                clicked => {
+                    root.view_mode = 0;
+                    root.reload_mcp();
+                }
+            }
+            Seg {
+                label: "Raw JSON";
+                selected: root.view_mode == 1;
+                clicked => {
+                    root.view_mode = 1;
+                    root.reload_mcp();
+                }
+            }
+        }
+        if root.view_mode != 2: Btn {
+            icon: "info-circle";
+            label: "Docs";
+            clicked => {
+                root.copied = false;
+                root.view_mode = 2;
+            }
+        }
+    }
+
+    // ==================== VIEW 0: GUI MODE ====================
+    if root.view_mode == 0: VerticalLayout {
+        spacing: 16px;
+
+        // Global MCP & Host Controls
+        Card {
+            VerticalLayout {
+                McpRow {
+                    first: true;
+                    title: "Enable local MCP bridge";
+                    description: "Allow local AI agents (Antigravity, Claude, Cursor, or others) to connect via `opendesk mcp`.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.enabled;
+                        toggled => { root.save_globals(!root.enabled, root.host_accept, root.host_elevated, root.default_policy); }
+                    }
+                }
+                McpRow {
+                    first: false;
+                    title: "Accept remote CLI on this PC";
+                    description: "Allow authorized viewers controlling this computer to run MCP shell and file tools.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.host_accept;
+                        toggled => { root.save_globals(root.enabled, !root.host_accept, root.host_elevated, root.default_policy); }
+                    }
+                }
+                McpRow {
+                    first: false;
+                    title: "Allow Administrator execution on this PC";
+                    description: "Permit remote AI agents to run commands with Administrator / elevated privileges.";
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.host_elevated;
+                        toggled => { root.save_globals(root.enabled, root.host_accept, !root.host_elevated, root.default_policy); }
+                    }
+                }
+                McpRow {
+                    first: false;
+                    title: "Default policy for new devices";
+                    description: "Applied when an AI agent requests a device with no custom rule below.";
+                    SegWrap {
+                        y: (parent.height - self.height) / 2;
+                        Seg { label: "Ask"; selected: root.default_policy == 0; clicked => { root.save_globals(root.enabled, root.host_accept, root.host_elevated, 0); } }
+                        Seg { label: "Always"; selected: root.default_policy == 1; clicked => { root.save_globals(root.enabled, root.host_accept, root.host_elevated, 1); } }
+                        Seg { label: "Deny"; selected: root.default_policy == 2; clicked => { root.save_globals(root.enabled, root.host_accept, root.host_elevated, 2); } }
+                    }
+                }
+            }
+        }
+
+        // Default Granular Capabilities
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Default AI Capabilities";
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            Card {
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "Choose what AI agents are allowed to do by default before per-device overrides.";
+                        color: Theme.text-2;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        CapPill {
+                            label: "Shell CLI";
+                            active: root.def_cli_exec;
+                            toggled => { root.save_default_caps(!root.def_cli_exec, root.def_cli_elevated, root.def_file_read, root.def_file_write, root.def_screenshot); }
+                        }
+                        CapPill {
+                            label: "Administrator";
+                            warn: true;
+                            active: root.def_cli_elevated;
+                            toggled => { root.save_default_caps(root.def_cli_exec, !root.def_cli_elevated, root.def_file_read, root.def_file_write, root.def_screenshot); }
+                        }
+                        CapPill {
+                            label: "Read Files";
+                            active: root.def_file_read;
+                            toggled => { root.save_default_caps(root.def_cli_exec, root.def_cli_elevated, !root.def_file_read, root.def_file_write, root.def_screenshot); }
+                        }
+                        CapPill {
+                            label: "Write Files";
+                            active: root.def_file_write;
+                            toggled => { root.save_default_caps(root.def_cli_exec, root.def_cli_elevated, root.def_file_read, !root.def_file_write, root.def_screenshot); }
+                        }
+                        CapPill {
+                            label: "Screenshot";
+                            active: root.def_screenshot;
+                            toggled => { root.save_default_caps(root.def_cli_exec, root.def_cli_elevated, root.def_file_read, root.def_file_write, !root.def_screenshot); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+            }
+        }
+
+        // Per-Device Permissions (User A, User B, ...)
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Text {
+                    text: "Per-Device Permissions";
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.peers.length + " device(s)";
+                    color: Theme.text-3;
+                    font-size: 12px;
+                }
+            }
+
+            // Add device manually
+            Card {
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SmallField {
+                            width: 140px;
+                            mono: true;
+                            placeholder: "Desk ID (9 digits)";
+                            text <=> root.new_id;
+                        }
+                        SmallField {
+                            horizontal-stretch: 1;
+                            placeholder: "Label (optional, e.g. User A)";
+                            text <=> root.new_label;
+                        }
+                        SegWrap {
+                            y: (parent.height - self.height) / 2;
+                            Seg { label: "Ask"; selected: root.new_policy == 0; clicked => { root.new_policy = 0; } }
+                            Seg { label: "Always"; selected: root.new_policy == 1; clicked => { root.new_policy = 1; } }
+                            Seg { label: "Deny"; selected: root.new_policy == 2; clicked => { root.new_policy = 2; } }
+                        }
+                        Btn {
+                            kind: "acc";
+                            label: "Add";
+                            enabled: root.new_id != "";
+                            clicked => {
+                                root.upsert_peer(
+                                    root.new_id,
+                                    root.new_label,
+                                    root.new_policy,
+                                    root.def_cli_exec,
+                                    root.def_cli_elevated,
+                                    root.def_file_read,
+                                    root.def_file_write,
+                                    root.def_screenshot,
+                                );
+                                root.new_id = "";
+                                root.new_label = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Device list
+            if root.peers.length == 0: Card {
+                HorizontalLayout {
+                    padding: 16px;
+                    Text {
+                        text: "No device-specific permissions yet. Add a Desk ID above or approve an AI Agent prompt when it connects.";
+                        color: Theme.text-2;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            for peer[idx] in root.peers: Card {
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: peer.label != "" ? peer.label : peer.display_id;
+                                    color: Theme.text;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                if peer.label != "": Text {
+                                    text: peer.display_id;
+                                    color: Theme.text-3;
+                                    font-size: 12px;
+                                    font-family: Theme.mono;
+                                    vertical-alignment: center;
+                                }
+                                // Active status badge
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    height: 20px;
+                                    width: badge-txt.preferred-width + 14px;
+                                    border-radius: 10px;
+                                    background: peer.session_granted ? Theme.amber-soft
+                                        : peer.policy == 1 ? #22A06B22
+                                        : peer.policy == 2 ? Theme.danger-soft
+                                        : Theme.field;
+                                    badge-txt := Text {
+                                        text: peer.session_granted ? "Allow This Session"
+                                            : peer.policy == 1 ? "Always Allow"
+                                            : peer.policy == 2 ? "Denied"
+                                            : "Ask";
+                                        color: peer.session_granted ? Theme.amber
+                                            : peer.policy == 1 ? Theme.green
+                                            : peer.policy == 2 ? Theme.danger
+                                            : Theme.text-2;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        SegWrap {
+                            y: (parent.height - self.height) / 2;
+                            Seg {
+                                label: "Ask";
+                                selected: peer.policy == 0;
+                                clicked => { root.upsert_peer(peer.desk_id, peer.label, 0, peer.cli_exec, peer.cli_elevated, peer.file_read, peer.file_write, peer.screenshot); }
+                            }
+                            Seg {
+                                label: "Always";
+                                selected: peer.policy == 1;
+                                clicked => { root.upsert_peer(peer.desk_id, peer.label, 1, peer.cli_exec, peer.cli_elevated, peer.file_read, peer.file_write, peer.screenshot); }
+                            }
+                            Seg {
+                                label: "Deny";
+                                selected: peer.policy == 2;
+                                clicked => { root.upsert_peer(peer.desk_id, peer.label, 2, peer.cli_exec, peer.cli_elevated, peer.file_read, peer.file_write, peer.screenshot); }
+                            }
+                        }
+
+                        if peer.session_granted: Btn {
+                            y: (parent.height - self.height) / 2;
+                            label: "Revoke Session";
+                            clicked => { root.revoke_session(peer.desk_id); }
+                        }
+
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            kind: "ghost";
+                            icon: "trash";
+                            tip: "Remove device rule";
+                            clicked => { root.remove_peer(peer.desk_id); }
+                        }
+                    }
+
+                    // Per-device granular capability toggles
+                    HorizontalLayout {
+                        spacing: 6px;
+                        CapPill {
+                            label: "Shell CLI";
+                            active: peer.cli_exec;
+                            toggled => { root.upsert_peer(peer.desk_id, peer.label, peer.policy, !peer.cli_exec, peer.cli_elevated, peer.file_read, peer.file_write, peer.screenshot); }
+                        }
+                        CapPill {
+                            label: "Administrator";
+                            warn: true;
+                            active: peer.cli_elevated;
+                            toggled => { root.upsert_peer(peer.desk_id, peer.label, peer.policy, peer.cli_exec, !peer.cli_elevated, peer.file_read, peer.file_write, peer.screenshot); }
+                        }
+                        CapPill {
+                            label: "Read Files";
+                            active: peer.file_read;
+                            toggled => { root.upsert_peer(peer.desk_id, peer.label, peer.policy, peer.cli_exec, peer.cli_elevated, !peer.file_read, peer.file_write, peer.screenshot); }
+                        }
+                        CapPill {
+                            label: "Write Files";
+                            active: peer.file_write;
+                            toggled => { root.upsert_peer(peer.desk_id, peer.label, peer.policy, peer.cli_exec, peer.cli_elevated, peer.file_read, !peer.file_write, peer.screenshot); }
+                        }
+                        CapPill {
+                            label: "Screenshot";
+                            active: peer.screenshot;
+                            toggled => { root.upsert_peer(peer.desk_id, peer.label, peer.policy, peer.cli_exec, peer.cli_elevated, peer.file_read, peer.file_write, !peer.screenshot); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== VIEW 1: RAW JSON EDITOR ====================
+    if root.view_mode == 1: VerticalLayout {
+        spacing: 12px;
+
+        Card {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    Text {
+                        text: "mcp.json";
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 600;
+                        font-family: Theme.mono;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.json_saved: Text {
+                        text: "Saved & applied";
+                        color: Theme.green;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+                }
+                Rectangle {
+                    height: 360px;
+                    border-radius: 8px;
+                    background: Theme.field;
+                    border-width: 1px;
+                    border-color: root.json_error != "" ? Theme.danger : Theme.card-hover-edge;
+                    clip: true;
+
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-width: self.width;
+                        content-height: max(self.height, json-input.preferred-height + 24px);
+
+                        json-input := TextInput {
+                            x: 12px;
+                            y: 10px;
+                            width: parent.width - 24px;
+                            text <=> root.raw_json;
+                            color: Theme.text;
+                            font-size: 12px;
+                            font-family: Theme.mono;
+                            single-line: false;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if root.json_error != "": Rectangle {
+                    min-height: 36px;
+                    border-radius: 7px;
+                    background: Theme.danger-soft;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        Glyph { name: "warn"; size: 14px; tint: Theme.danger; y: (parent.height - self.height) / 2; }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.json_error;
+                            color: Theme.danger;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn {
+                        label: "Revert";
+                        clicked => { root.reload_mcp(); }
+                    }
+                    Btn {
+                        kind: "acc";
+                        label: "Save & Apply";
+                        clicked => { root.save_raw_json(root.raw_json); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== VIEW 2: IN-APP DOCS SUB-PAGE ====================
+    if root.view_mode == 2: VerticalLayout {
+        spacing: 14px;
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Text { text: "How OpenDesk MCP Works"; color: Theme.text; font-size: 15px; font-weight: 700; }
+                Text {
+                    text: "OpenDesk embeds a local MCP bridge inside every desktop installation. Your local AI agent launches `opendesk mcp` over stdio, authenticates to the running OpenDesk app via local loopback IPC, and sends remote commands through the existing Noise_XX end-to-end encrypted channel. The relay server never sees commands, files, or output.";
+                    color: Theme.text-2;
+                    font-size: 12.5px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                HorizontalLayout {
+                    Text { text: "Quick Setup (Antigravity, Claude Code, Cursor, or Others)"; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn {
+                        kind: "acc";
+                        icon: root.copied ? "check" : "copy";
+                        label: root.copied ? "Copied" : "Copy JSON";
+                        clicked => {
+                            root.copy_text(root.snippet_json);
+                            root.copied = true;
+                        }
+                    }
+                }
+                Text {
+                    text: "1. Keep OpenDesk running with \"Enable local MCP bridge\" turned on.\n2. Add the snippet below to your AI agent's MCP configuration file:";
+                    color: Theme.text-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    border-radius: 8px;
+                    background: Theme.field;
+                    border-width: 1px;
+                    border-color: Theme.card-hover-edge;
+                    height: snip.preferred-height + 20px;
+                    snip := Text {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 24px;
+                        text: root.snippet_json;
+                        color: Theme.text;
+                        font-size: 11.5px;
+                        font-family: Theme.mono;
+                        wrap: word-wrap;
+                    }
+                }
+                Text {
+                    text: "• mcpServers.opendesk — Server entry name shown inside your AI agent.\n• command — Path to the installed OpenDesk executable.\n• args ([\"mcp\"]) — Starts the stdio MCP bridge; tools and schemas are discovered automatically via MCP `tools/list`.";
+                    color: Theme.text-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Text { text: "Available MCP Tools"; color: Theme.text; font-size: 14px; font-weight: 600; }
+                Text {
+                    text: "• list_hosts — List known/connected remote devices and their current MCP permission.\n• exec_command — Run PowerShell/CMD/Bash on a remote host (Administrator by default, with timeout & output cap).\n• list_dir — List files and folders on a remote host.\n• read_file — Read text files (up to 512 KiB) directly.\n• write_file — Atomically write UTF-8 files.\n• screenshot — Capture a JPEG image of the remote display so the AI can inspect GUI errors.";
+                    color: Theme.text-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Text { text: "Configuration Reference (`mcp.json`)"; color: Theme.text; font-size: 14px; font-weight: 600; }
+                Text {
+                    text: "• enabled (bool) — Turns the local loopback MCP IPC server on or off.\n• host_accept_remote_cli (bool) — Allows authorized remote viewers controlling this PC to execute MCP requests.\n• host_allow_elevated (bool) — Allows Administrator / elevated shell execution on this PC.\n• defaults.policy (\"ask\" | \"always_allow\" | \"deny\") — Default rule for devices not listed in `peers`.\n• defaults.capabilities — Default capability flags for new devices: `cli_exec` (shell commands), `cli_elevated` (Administrator), `file_read` (`list_dir` & `read_file`), `file_write` (`write_file`), and `screenshot`.\n• defaults.command_timeout_secs (1–300, default 30) — Maximum runtime per `exec_command` before killing its process tree.\n• defaults.max_output_bytes (4096–1048576, default 65536) — Maximum stdout/stderr bytes captured per command.\n• peers.<desk_id> — Per-device override keyed by clean 9-digit Desk ID, containing `label` (display name), `pinned_key` (E2E host public-key fingerprint bound to `always_allow`), `policy`, and `capabilities`.";
+                    color: Theme.text-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Text { text: "Permissions & Security"; color: Theme.text; font-size: 14px; font-weight: 600; }
+                Text {
+                    text: "• Allow Once — Approves only the single requested tool call.\n• Allow This Session — Stays active until the remote session closes (can be revoked anytime in Settings).\n• Always Allow — Saved per Desk ID and bound to the host's pinned E2E public key; automatically resets to Ask if the host key changes.\n• Raw JSON — Edit `mcp.json` directly for bulk configuration; invalid syntax is rejected before saving.";
+                    color: Theme.text-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

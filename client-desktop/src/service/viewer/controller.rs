@@ -336,6 +336,7 @@ pub fn close(ctx: &AppContext, id: &str, status: Option<String>) {
 }
 
 fn after_end(ctx: &AppContext, id: &str, prev: &str, status: Option<String>) {
+    crate::service::mcp::on_session_closed(ctx, id);
     let message = status.clone().unwrap_or_else(|| "The connection to this device ended.".into());
     ctx.ui.browse(crate::service::ui_port::BrowseUpdate::Ended { partner: id.to_string(), message });
     ctx.ui.session_closed(id.to_string(), status);
@@ -350,6 +351,7 @@ fn after_end(ctx: &AppContext, id: &str, prev: &str, status: Option<String>) {
 pub fn end_all(ctx: &AppContext) -> Vec<String> {
     let ids: Vec<String> = ctx.viewers.clear().into_iter().map(|s| s.id.clone()).collect();
     for id in &ids {
+        crate::service::mcp::on_session_closed(ctx, id);
         virtual_clipboard::clear_offer(id);
         file_transfer::remove_session_caps(id);
     }
@@ -660,10 +662,15 @@ pub fn set_audio_quality(ctx: &AppContext, id: &str, quality: i32) {
     ctx.send_input(id, InputEvent::SetAudioQuality { quality: q as u64 });
 }
 
-/// Stream resolution for host `id` (also the default for sessions opened later).
+/// Stream resolution for host `id` (also persisted as the default for sessions opened later).
 pub fn set_resolution(ctx: &AppContext, id: &str, mode: i32) {
     let mode = resolution::sanitize_mode(mode);
     ctx.viewers.set_default_resolution(mode);
+    let mut settings = crate::infra::storage::load_settings();
+    if settings.resolution_mode != Some(mode as i32) {
+        settings.resolution_mode = Some(mode as i32);
+        crate::infra::storage::save_settings(&settings);
+    }
     let Some(s) = ctx.viewers.get(id) else { return };
     s.res_mode.store(mode, Ordering::SeqCst);
     ctx.ui.session_changed(id.to_string(), SessionChange::Resolution(mode as i32));

@@ -8,9 +8,11 @@ pub mod file_browser;
 pub mod file_transfer;
 pub mod history;
 pub mod host;
+pub mod mcp;
 #[cfg(feature = "admin")]
 pub mod monitor_wall;
 pub mod relay;
+pub mod remote_cli;
 pub mod sessions;
 pub mod settings;
 pub mod ui_port;

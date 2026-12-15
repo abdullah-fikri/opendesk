@@ -17,6 +17,7 @@ pub mod keyboard;
 pub mod latency;
 pub mod link_quality;
 pub mod list_search;
+pub mod mcp;
 pub mod monitor;
 #[cfg(feature = "admin")]
 pub mod monitor_wall;

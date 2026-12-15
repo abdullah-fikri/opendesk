@@ -300,17 +300,16 @@ pub(super) fn holds_relay_grants(target: &str) -> bool {
 pub(super) fn in_flight_limit(target: &str) -> usize {
     match route_of(target).path {
         FilePath::Channel => MAX_IN_FLIGHT_CHANNEL,
-        FilePath::Lane => MAX_IN_FLIGHT_LANE,
-        _ => MAX_IN_FLIGHT,
+        FilePath::Lane | FilePath::P2p => MAX_IN_FLIGHT_LANE,
+        FilePath::Relay => MAX_IN_FLIGHT,
     }
 }
 
-/// See [`in_flight_limit`]: the relay file lane (4 MB). Units are released once a message is in the lane's socket,
-/// whose 8 MB kernel buffer holds the path's bytes in flight; this only keeps the lane's writer fed between two
-/// sender wake-ups.
+/// See [`in_flight_limit`]: the relay file lane and P2P bulk stream (4 MB). Units are released once a message
+/// leaves the queue; 4 MB keeps the congestion window fed across high-BDP WAN links without starving it.
 const MAX_IN_FLIGHT_LANE: usize = (4 << 20) / CHUNK_SIZE;
 
-/// See [`in_flight_limit`]: relay and P2P path (~1.5 MB).
+/// See [`in_flight_limit`]: main relay socket (~1.5 MB).
 const MAX_IN_FLIGHT: usize = 48;
 /// See [`in_flight_limit`]: the file channel (16 MB).
 const MAX_IN_FLIGHT_CHANNEL: usize = (16 << 20) / CHUNK_SIZE;

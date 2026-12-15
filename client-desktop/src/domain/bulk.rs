@@ -10,11 +10,15 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
-/// Queueing delay the window aims for. Small on purpose: the same path carries interactive video.
-pub const TARGET_DELAY: Duration = Duration::from_millis(8);
+/// Queueing delay the window aims for while video shares the path. Tolerates typical WAN jitter (15-25 ms)
+/// without collapsing the window while still yielding before video queues up.
+pub const TARGET_DELAY: Duration = Duration::from_millis(25);
+/// Queueing delay target when no screen stream runs on the path (files-only sessions).
+pub const TARGET_DELAY_BULK_ONLY: Duration = Duration::from_millis(80);
 /// Window bounds, in segments (about 1.2 KB each). The upper bound is the reach of the selective
 /// acknowledgement: 1.2 MB per round trip, about 1 GB/s on a LAN and 60 MB/s at 20 ms.
-pub const MIN_WINDOW: f64 = 4.0;
+pub const MIN_WINDOW: f64 = 16.0;
+const INITIAL_WINDOW: f64 = 32.0;
 pub const MAX_WINDOW: f64 = SACK_BITS as f64;
 /// Out-of-order segments the receiver keeps (and the reach of the selective acknowledgement bitmap's sender
 /// bookkeeping); later ones are dropped and resent.
@@ -26,8 +30,8 @@ pub const SACK_BITS: u32 = 1024;
 const ACK_EVERY: u32 = 8;
 /// Segment flag: acknowledge at once (the sender has nothing more queued, or this is a retransmit).
 pub const FLAG_PUSH: u8 = 1;
-/// Retransmit timeout bounds.
-const MIN_RTO: Duration = Duration::from_millis(40);
+/// Retransmit timeout bounds. 150 ms avoids spurious timeout storms on jittery ISP links.
+const MIN_RTO: Duration = Duration::from_millis(150);
 const MAX_RTO: Duration = Duration::from_secs(1);
 /// Segments acknowledged above a missing one before it counts as lost.
 const DUP_THRESHOLD: usize = 3;
@@ -79,6 +83,8 @@ pub struct BulkSender {
     base: Option<(Duration, Instant)>,
     /// Queueing delay (round trip above the base), lightly smoothed so the window reacts within a round trip.
     queue: Duration,
+    /// Target queueing delay; higher when no video stream shares the path.
+    target_delay: Duration,
     /// No further window cut until this sequence is acknowledged (one cut per loss event).
     recovery_until: Option<u32>,
     /// Bytes resent, for statistics.
@@ -102,16 +108,23 @@ impl BulkSender {
             unsent: VecDeque::new(),
             pushed: 0,
             cut: 0,
-            cwnd: 16.0,
+            cwnd: INITIAL_WINDOW,
             slow_start: true,
             rwnd: MAX_REORDER,
             srtt: None,
             rttvar: Duration::ZERO,
             base: None,
             queue: Duration::ZERO,
+            target_delay: TARGET_DELAY,
             recovery_until: None,
             resent: 0,
         }
+    }
+
+    /// Tells the congestion controller whether interactive video shares this path; files-only sessions use
+    /// [`TARGET_DELAY_BULK_ONLY`] so WAN jitter does not pin throughput.
+    pub fn set_video_active(&mut self, active: bool) {
+        self.target_delay = if active { TARGET_DELAY } else { TARGET_DELAY_BULK_ONLY };
     }
 
     /// Queues one message; `done` runs once it is acknowledged (or the stream is dropped).
@@ -311,7 +324,7 @@ impl BulkSender {
 
     fn grow(&mut self, acked: u32) {
         let q = self.queue.as_secs_f64();
-        let target = TARGET_DELAY.as_secs_f64();
+        let target = self.target_delay.as_secs_f64();
         let share = acked as f64 / self.cwnd;
         if q > target {
             // Past the target: shrink multiplicatively, down to half per round trip at twice the target.
@@ -572,6 +585,27 @@ mod tests {
         }
         let q = rtt - Duration::from_millis(2);
         assert!(q < TARGET_DELAY * 2, "queueing delay {q:?} ran past the target");
+    }
+
+    #[test]
+    fn files_only_mode_keeps_higher_window_under_wan_jitter() {
+        let mut tx = BulkSender::new(1169);
+        tx.set_video_active(false);
+        tx.push(MSG_BINARY, &vec![0u8; 400_000], None);
+        let mut t = Instant::now();
+        for round in 0..40 {
+            let mut seqs = Vec::new();
+            while let Some((seq, ..)) = tx.next(t) {
+                seqs.push(seq);
+            }
+            // Alternate between 20 ms base RTT and 55 ms jitter spikes (35 ms queueing delay).
+            let rtt = Duration::from_millis(if round % 2 == 0 { 20 } else { 55 });
+            t += rtt;
+            if let Some(&last) = seqs.last() {
+                tx.on_ack(t, last.wrapping_add(1), MAX_REORDER, &[]);
+            }
+        }
+        assert!(tx.window() >= INITIAL_WINDOW as usize, "window {} collapsed under 35 ms WAN jitter", tx.window());
     }
 
     #[test]

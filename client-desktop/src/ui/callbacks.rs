@@ -12,12 +12,13 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use super::{MainWindow, dashboard_model, file_browser_model as browser, transfer_model};
 use crate::domain::desk_id;
 use crate::domain::keyboard::Mods;
+use crate::domain::mcp::McpCapabilities;
 use crate::domain::performance::Performance;
 use crate::protocol::ClientMessage;
 use crate::service::context::Ctx;
 use crate::service::history::History;
 use crate::service::viewer::controller::{self, Mouse};
-use crate::service::{host, sessions, settings};
+use crate::service::{host, mcp, sessions, settings};
 
 /// Resizes reach the host this long after resizing stops: each one recreates its capturer and costs a key frame.
 const VIEWPORT_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -344,4 +345,64 @@ fn bind_sessions(win: &MainWindow, ctx: &Ctx) {
     // Settings may change while a session connects; they are sent once it is up.
     on!(win, ctx, on_session_set_resolution, |_w, c, id, mode| controller::set_resolution(c, &id, mode));
     on!(win, ctx, on_session_set_audio_quality, |_w, c, id, quality| controller::set_audio_quality(c, &id, quality));
+
+    // ---- AI Agents (MCP) settings & interactive permission dialog ----
+    on!(win, ctx, on_mcp_reload, |w, _c| {
+        w.set_mcp_json_error("".into());
+        w.set_mcp_json_saved(false);
+        super::refresh_mcp(&w);
+    });
+    on!(win, ctx, on_mcp_save_globals, |_w, c, enabled, host_accept, host_elevated, default_policy| {
+        mcp::set_globals(c, enabled, host_accept, host_elevated, default_policy);
+    });
+    on!(win, ctx, on_mcp_save_default_caps, |_w, c, cli_exec, cli_elevated, file_read, file_write, screenshot| {
+        mcp::set_default_capabilities(c, McpCapabilities { cli_exec, cli_elevated, file_read, file_write, screenshot });
+    });
+    on!(win, ctx, on_mcp_upsert_peer, |w,
+                                       c,
+                                       id,
+                                       label,
+                                       policy,
+                                       cli_exec,
+                                       cli_elevated,
+                                       file_read,
+                                       file_write,
+                                       screenshot| {
+        let caps = McpCapabilities { cli_exec, cli_elevated, file_read, file_write, screenshot };
+        if let Err(err) = mcp::upsert_peer(c, &id, label.to_string(), policy, caps) {
+            w.set_status_text(err.into());
+        }
+    });
+    on!(win, ctx, on_mcp_remove_peer, |_w, c, id| mcp::remove_peer(c, &id));
+    on!(win, ctx, on_mcp_revoke_session, |_w, c, id| mcp::revoke_session(c, &id));
+    on!(win, ctx, on_mcp_save_raw_json, |w, c, raw| {
+        match mcp::save_raw_json(c, &raw) {
+            Ok(()) => {
+                w.set_mcp_json_error("".into());
+                w.set_mcp_json_saved(true);
+            }
+            Err(err) => {
+                w.set_mcp_json_saved(false);
+                w.set_mcp_json_error(err.into());
+            }
+        }
+    });
+    on!(win, ctx, on_mcp_copy_text, |_w, _c, text| {
+        let _ = core_engine::clipboard::set_text(&text);
+    });
+    on!(win, ctx, on_mcp_prompt_respond, |_w,
+                                          _c,
+                                          req_id,
+                                          dec,
+                                          cli_exec,
+                                          cli_elevated,
+                                          file_read,
+                                          file_write,
+                                          screenshot| {
+        mcp::resolve_permission(
+            req_id as u64,
+            dec,
+            McpCapabilities { cli_exec, cli_elevated, file_read, file_write, screenshot },
+        );
+    });
 }

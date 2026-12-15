@@ -422,4 +422,29 @@ impl UiPort for SlintUi {
             super::monitor_wall_model::set_frames(frames);
         });
     }
+
+    fn mcp_permission_request(&self, prompt: crate::service::ui_port::McpPermissionPrompt) {
+        self.apply(move |w| {
+            w.set_mcp_prompt_id(prompt.request_id as i32);
+            w.set_mcp_prompt_client(prompt.client_name.into());
+            w.set_mcp_prompt_target_id(crate::domain::desk_id::format(&prompt.target_id).into());
+            w.set_mcp_prompt_target_label(prompt.target_label.into());
+            w.set_mcp_prompt_tool(prompt.tool_name.into());
+            w.set_mcp_prompt_summary(prompt.action_summary.into());
+            w.set_mcp_prompt_elevated(prompt.elevated);
+            w.set_mcp_prompt_cli_exec(prompt.capabilities.cli_exec);
+            w.set_mcp_prompt_cli_elevated(prompt.capabilities.cli_elevated);
+            w.set_mcp_prompt_file_read(prompt.capabilities.file_read);
+            w.set_mcp_prompt_file_write(prompt.capabilities.file_write);
+            w.set_mcp_prompt_screenshot(prompt.capabilities.screenshot);
+            w.set_show_mcp_prompt(true);
+            w.window().show().ok();
+        });
+    }
+
+    fn mcp_state_changed(&self) {
+        self.apply(move |w| {
+            super::refresh_mcp(w);
+        });
+    }
 }

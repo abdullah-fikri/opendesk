@@ -32,16 +32,28 @@ pub enum Path {
 
 impl Path {
     /// The path for a new transfer, given which are up toward its target: a direct path first (the file channel,
-    /// then the P2P path), else the relay file lane, else the relay socket.
-    pub fn choose(channel: bool, p2p: bool, lane: bool) -> Self {
+    /// then the P2P path — or the relay file lane first when `prefer_lane` is true), else the relay socket.
+    pub fn choose(channel: bool, p2p: bool, lane: bool, prefer_lane: bool) -> Self {
         if channel {
             Self::Channel
+        } else if prefer_lane && lane {
+            Self::Lane
         } else if p2p {
             Self::P2p
         } else if lane {
             Self::Lane
         } else {
             Self::Relay
+        }
+    }
+
+    /// Short log name of this transfer path.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Channel => "file-channel",
+            Self::P2p => "p2p-udp",
+            Self::Lane => "file-lane",
+            Self::Relay => "relay-ws",
         }
     }
 }
@@ -152,11 +164,14 @@ mod tests {
 
     #[test]
     fn the_lane_comes_after_direct_paths_and_before_the_relay_socket() {
-        assert_eq!(Path::choose(true, true, true), Channel);
-        assert_eq!(Path::choose(false, true, true), P2p);
-        assert_eq!(Path::choose(false, false, true), Lane);
-        assert_eq!(Path::choose(false, false, false), Relay);
-        assert_eq!(Path::choose(true, false, false), Channel);
+        assert_eq!(Path::choose(true, true, true, false), Channel);
+        assert_eq!(Path::choose(false, true, true, false), P2p);
+        assert_eq!(Path::choose(false, false, true, false), Lane);
+        assert_eq!(Path::choose(false, false, false, false), Relay);
+        assert_eq!(Path::choose(true, false, false, false), Channel);
+        assert_eq!(Path::choose(true, true, true, true), Channel);
+        assert_eq!(Path::choose(false, true, true, true), Lane);
+        assert_eq!(Path::choose(false, true, false, true), P2p);
     }
 
     #[test]

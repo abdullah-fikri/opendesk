@@ -24,6 +24,11 @@ impl P2p {
         true
     }
 
+    /// Tells the bulk stream whether interactive video shares this path (files-only sessions relax delay pacing).
+    pub fn set_bulk_video_active(&self, active: bool) {
+        self.state.lock().bulk_tx.set_video_active(active);
+    }
+
     /// The connection processed `bytes` of received file stream payload: the advertised window grows back.
     // `fetch_update` is deprecated (renamed `try_update`) on newer toolchains; kept for older ones.
     #[allow(deprecated)]
@@ -50,20 +55,28 @@ impl P2p {
     /// queues ahead of video; overdue ones are resent.
     pub(super) fn run_bulk(&self) {
         let mut st = self.state.lock();
+        let mut timer_guard = None;
         while !self.closed.load(Ordering::SeqCst) {
             if st.bulk_tx.is_idle() || Self::route_of(&st).is_none() {
+                timer_guard = None;
                 self.bulk_wake.wait_for(&mut st, Duration::from_millis(100));
                 continue;
+            }
+            if timer_guard.is_none() {
+                // Keep Windows sleep granularity at 1 ms only while actively transferring.
+                timer_guard = Some(crate::infra::power::high_res_timer());
             }
             let now = Instant::now();
             st.bulk_tx.on_timer(now);
             if st.bulk_due > now {
                 let wait = st.bulk_due - now;
-                MutexGuard::unlocked(&mut st, || std::thread::sleep(wait));
-                continue;
+                if wait >= Duration::from_millis(2) {
+                    MutexGuard::unlocked(&mut st, || std::thread::sleep(wait));
+                    continue;
+                }
             }
-            // Up to 1 ms of the window's rate per wake-up; one segment at a time before a round trip is known.
-            let burst = st.bulk_tx.rate().map_or(1, |r| ((r * 0.001) / BULK_SEG as f64).ceil().max(1.0) as usize);
+            // Up to 4 ms of the window's rate per wake-up so pacing does not stall on short OS sleeps.
+            let burst = st.bulk_tx.rate().map_or(4, |r| ((r * 0.004) / BULK_SEG as f64).ceil().max(2.0) as usize);
             let mut sent = 0;
             while sent < burst {
                 let Some((seq, flags, data)) = st.bulk_tx.next(now) else { break };
@@ -77,12 +90,12 @@ impl P2p {
             }
             if sent == 0 {
                 // Window full: an acknowledgement wakes this thread; the timeout catches losses.
-                self.bulk_wake.wait_for(&mut st, Duration::from_millis(5));
+                self.bulk_wake.wait_for(&mut st, Duration::from_millis(2));
                 continue;
             }
             let rate = st.bulk_tx.rate().unwrap_or(f64::MAX);
             let spacing =
-                Duration::from_secs_f64((sent * BULK_SEG) as f64 / (rate * 1.25)).min(Duration::from_millis(20));
+                Duration::from_secs_f64((sent * BULK_SEG) as f64 / (rate * 1.25)).min(Duration::from_millis(10));
             st.bulk_due = now + spacing;
         }
     }

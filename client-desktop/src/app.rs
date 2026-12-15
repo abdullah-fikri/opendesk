@@ -94,6 +94,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
 
     let window = MainWindow::new()?;
     let ctx = build(Arc::new(SlintUi::new(&window)));
+    ctx.viewers.set_default_resolution(settings.resolution_mode());
+    crate::service::mcp::start(&ctx);
     let history = Arc::new(History::load());
     ui::bind(&window, &ctx, &history, &settings);
     let _tray = ui::install_tray(&window, &ctx);

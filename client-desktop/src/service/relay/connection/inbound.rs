@@ -7,6 +7,7 @@ impl Connection {
     pub(super) fn on_p2p_event(&self, event: InputEvent) {
         match event {
             InputEvent::Browse { msg } => crate::service::file_browser::on_event(&self.ctx, &self.ctx.partner(), msg),
+            InputEvent::RemoteCli { msg } => crate::service::remote_cli::on_event(&self.ctx, &self.ctx.partner(), msg),
             event => crate::service::host::input::apply(&self.ctx, event),
         }
     }

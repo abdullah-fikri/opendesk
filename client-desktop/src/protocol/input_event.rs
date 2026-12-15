@@ -198,6 +198,11 @@ pub enum InputEvent {
     Browse {
         msg: Value,
     },
+    /// An E2E remote-CLI message (`domain::mcp::RemoteCliMsg`), either way, when no direct path is up:
+    /// sealed like every other event so the relay only forwards ciphertext. Older peers ignore it.
+    RemoteCli {
+        msg: Value,
+    },
     /// The viewer stops (`on: false`) or resumes the screen stream; a files-only session keeps it off. Hosts that
     /// predate it keep streaming.
     SetVideo {

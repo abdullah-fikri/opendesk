@@ -199,6 +199,19 @@ pub enum BrowseUpdate {
     Ended { partner: String, message: String },
 }
 
+/// Interactive permission prompt shown when an AI agent asks to access a remote device via MCP.
+#[derive(Clone, Debug)]
+pub struct McpPermissionPrompt {
+    pub request_id: u64,
+    pub client_name: String,
+    pub target_id: String,
+    pub target_label: String,
+    pub tool_name: String,
+    pub action_summary: String,
+    pub elevated: bool,
+    pub capabilities: crate::domain::mcp::McpCapabilities,
+}
+
 /// Everything services report to the user interface.
 pub trait UiPort: Send + Sync {
     /// Replaces the status line.
@@ -260,6 +273,10 @@ pub trait UiPort: Send + Sync {
     fn communities_changed(&self, _communities: Vec<crate::protocol::CommunityEntry>) {}
     /// The file browser's remote side changed.
     fn browse(&self, _update: BrowseUpdate) {}
+    /// An AI agent requested permission to access a remote device via MCP.
+    fn mcp_permission_request(&self, _prompt: McpPermissionPrompt) {}
+    /// MCP configuration or active session grants changed; Settings should refresh.
+    fn mcp_state_changed(&self) {}
 }
 
 /// Headless mode: nothing to show.
