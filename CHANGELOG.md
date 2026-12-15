@@ -5,6 +5,27 @@ truth is `VERSION`. The release workflow copies the section of the tagged versio
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-15
+
+### Highlights
+- Fixed Windows MCP loopback IPC dropping idle connections after 5 seconds and leaving `opendesk mcp` hanging until a 3-minute timeout.
+- MCP now defaults to `always_allow` on the viewer side with automatic registration into detected AI agent configs (Antigravity, Cursor, Claude) on install and startup—no manual JSON setup required.
+- Added `opendesk mcp` terminal subcommands (`status`, `policy`, `peer`, `host`, `enable`, `disable`, `install`) for both GUI and Headless editions, with live reload of `mcp.json`.
+
+### Added
+- Desktop: `opendesk mcp status|policy|peer|host|enable|disable|install` CLI subcommands to inspect and configure MCP permissions from any terminal on both GUI and Headless editions.
+- Desktop: automatic MCP server registration (`infra::mcp_clients`) on desktop startup, Windows Setup (`installer/opendesk.iss`), and `opendesk mcp install`, stripping UTF-8 BOMs and preserving sibling `mcpServers` entries.
+- Desktop: live reload of `mcp.json` in the background settings watcher so CLI permission edits take effect without restarting OpenDesk.
+
+### Changed
+- Desktop: default MCP viewer policy (`defaults.policy`) is now `always_allow` (pinned host-key mismatch still drops back to `ask`).
+
+### Fixed
+- Desktop: fixed Windows Winsock `SO_RCVTIMEO` remaining stuck at 5 seconds on the cloned IPC reader socket, which caused idle MCP bridges to silently disconnect, hang for 3 minutes on the next tool call, and exit unexpectedly on the subsequent call.
+- Desktop: `opendesk mcp` stdio bridge now exits cleanly instead of staying alive as a zombie when the local IPC connection closes.
+- Desktop: fixed `list_hosts` hardcoding `"ask"` instead of reporting `defaults.policy` for peers without explicit overrides.
+- Desktop: `McpConfig::parse_json` now strips leading UTF-8 BOM bytes so PowerShell-edited `mcp.json` files parse cleanly.
+
 ## [1.8.0] - 2026-12-15
 
 ### Highlights
